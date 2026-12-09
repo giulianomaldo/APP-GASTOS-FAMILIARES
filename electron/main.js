@@ -9,16 +9,16 @@ let serverStarted = false
 
 // ─── IPC: Backup de base de datos ───────────────────────────────────────────
 ipcMain.handle('backup-db', async () => {
-  const dbPath = path.join(app.getPath('userData'), 'stock.db')
+  const dbPath = path.join(app.getPath('userData'), 'gastos_familiares.json')
   if (!fs.existsSync(dbPath)) {
-    return { success: false, message: 'No se encontró la base de datos.' }
+    return { success: false, message: 'No se encontró la base de datos de gastos.' }
   }
 
   const fecha = new Date().toISOString().slice(0, 10)
   const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
     title: 'Guardar copia de seguridad',
-    defaultPath: `backup_stock_${fecha}.db`,
-    filters: [{ name: 'Base de datos SQLite', extensions: ['db'] }],
+    defaultPath: `backup_gastos_${fecha}.json`,
+    filters: [{ name: 'Base de datos JSON', extensions: ['json'] }],
   })
 
   if (canceled || !filePath) return { success: false, message: 'Cancelado' }
@@ -50,8 +50,8 @@ function createWindow() {
     height: 700,
     minWidth: 860,
     minHeight: 560,
-    title: 'Control de Stock PC',
-    backgroundColor: '#ECE9D8',
+    title: 'Gastos Familiares',
+    backgroundColor: '#0f172a',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

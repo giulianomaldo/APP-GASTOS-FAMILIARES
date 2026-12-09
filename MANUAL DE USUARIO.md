@@ -1,217 +1,93 @@
-# 📦 Control de Stock PC — Manual de Usuario
+# Manual de Uso: Gastos Familiares
 
-**Versión 1.0.0**
-
----
-
-## ¿Qué hace esta aplicación?
-
-Permite controlar el stock de componentes y accesorios de computadora. Podés:
-- Ver el stock actual de todos tus productos
-- Registrar ingresos (compras) y salidas (ventas)
-- Agregar nuevas categorías y nuevos productos
-- Buscar productos con filtros
-- Importar y exportar datos en formato Excel
-- Hacer copias de seguridad de la base de datos
+Bienvenido a la aplicación de Control de Gastos Familiares. Esta herramienta fue diseñada para facilitar la división de los gastos de la casa entre Luana, Steve, Noe y Máximo, automatizando quién le debe a quién.
 
 ---
 
-## Instalación
+Esta es la pantalla principal de la aplicación y la más importante para ver el estado financiero de la casa. Aquí encontrarás tres cosas clave:
 
-1. Ejecutá el instalador **`Control de Stock PC Setup 1.0.0.exe`**
-2. Seguí el asistente: elegí la carpeta de instalación (o dejá la que viene por defecto) y hacé clic en **Instalar**
-3. Al terminar, aparecerá un acceso directo en el escritorio: **Control de Stock PC**
-4. Si Windows muestra un aviso de seguridad al abrir el instalador, hacé clic en **"Más información"** → **"Ejecutar de todas formas"**
+1.  **Total Gastado en la Casa:** La suma de todos los gastos que cargaron en el mes.
+2.  **🤝 ¿Cómo saldamos las cuentas?:** Este es el corazón de la aplicación. Te mostrará instrucciones textuales exactas (Ej: *🔴 Steve le tiene que transferir $3.250 a 🟢 Luana*) para que todos queden en cero a fin de mes, ahorrándoles hacer la matemática mental. El sistema automáticamente empareja a los que deben dinero con los que tienen saldo a favor.
+3.  **Tabla Individual:** El detalle crudo de cómo le está yendo a cada uno.
+    *   **Pagó de su bolsillo (+):** Cuánta plata puso esa persona en total para pagar cosas de la casa.
+    *   **Su consumo (-):** Cuánto le tocó pagar de las cosas que disfrutó. *(Importante: Como regla familiar, el consumo de Máximo se suma directamente a la cuenta de Noe).*
+    *   **Saldo Final (=):** La resta de los dos valores anteriores. Si está en **verde (+)** la casa le debe dinero. Si está en **rojo (-)** esa persona debe dinero.
 
-> Los datos se guardan automáticamente en `C:\Users\[tu usuario]\AppData\Roaming\control-stock-pc\stock.db`
-> Esta carpeta **no se borra** si desinstalás o actualizás la aplicación.
-
----
-
-## Pantallas de la aplicación
-
-### 🖥️ Dashboard (Inicio)
-
-Es la pantalla principal que se abre al iniciar la app.
-
-**Qué muestra:**
-- **Total Productos** — cuántos tipos de productos distintos hay registrados
-- **Unidades Totales** — suma de todas las unidades en stock
-- **Stock Bajo** — cantidad de productos que están por debajo de su stock mínimo configurado
-- **Sin Stock** — cantidad de productos con 0 unidades
-
-**Alertas en rojo/amarillo:**
-Debajo de las tarjetas aparecen avisos con los productos que necesitan atención urgente (agotados o con stock bajo).
-
-**Últimos Movimientos:**
-Tabla con las últimas 15 entradas/salidas registradas.
-
-**Botón 🔄 Actualizar:** recarga todos los datos desde la base de datos.
+*(Importante: Si a fin de mes quieres resetear todo para empezar de nuevo, usa el botón "Reiniciar Cuentas" arriba a la derecha. Asegúrate de descargar el Excel antes de hacerlo).*
 
 ---
 
-### 📦 Stock / Productos
+## 2. Control de Gastos
 
-Muestra todos los productos con su stock actual.
+En esta sección es donde **agregarás los nuevos tickets y compras**.
 
-#### Filtros de búsqueda
+### Crear un Nuevo Gasto (o Pago Dividido)
+1.  Haz clic en el botón azul **"+ Nuevo Gasto"** arriba a la derecha.
+2.  **Concepto:** Escribe qué compraron (ej. "Supermercado Día", "Verdulería", "Internet").
+3.  **Monto:** Ingresa el valor total del ticket.
+4.  **Pagado por:** Marca quiénes pusieron la plata.
+    *   *Si pagó uno solo:* Marca solo su nombre.
+    *   *Pago Dividido:* Si Steve y Luana sacaron su billetera y pusieron mitad y mitad en el instante, **marca a Steve y a Luana**. El sistema automáticamente sumará la mitad del monto a los aportes de Steve y la otra mitad a Luana.
+5.  **Fecha:** Elige la fecha de la compra.
+6.  **Involucrados:** Selecciona **solo a las personas** que van a disfrutar de ese gasto (consumidores).
+    *   *Por defecto:* Están todos marcados (se divide entre 4).
+    *   *Gasto solo para 2 personas:* Si Steve y Luana pidieron comida solos, desmarca a Noe y a Máximo. El costo se dividirá 50% y 50% entre Steve y Luana.
+    *   *Gasto para Noe pero sin Máximo:* Si compran algo solo para Noe, marca a Noe y desmarca al resto. Todo el monto se le asignará solo a ella.
+7.  Haz clic en **"Guardar"**.
 
-| Filtro | Qué hace |
-|---|---|
-| **Buscar** (texto) | Filtra por nombre, código/SKU, marca o descripción |
-| **Categoría** | Muestra solo los productos de esa categoría |
-| **Estado** | Filtra por: Stock OK / Stock Bajo / Sin Stock |
+### 💸 Saldar una Deuda (Transferencia)
+Si a mitad de mes alguien le devuelve plata a otra persona (ej: Luana le transfiere $5.000 a Noe por una hamburguesa vieja):
+1. Ve a "Control de Gastos" y presiona el botón verde **"💸 Saldar Deuda / Transferir"**.
+2. Selecciona **Quién envió el dinero** (Luana).
+3. Selecciona **Quién recibió el dinero** (Noe).
+4. Ingresa el **monto** transferido.
+5. Al guardar, el sistema automáticamente ajustará las cuentas, restándole deuda al que envió la plata, y descontándole saldo a favor al que la recibió.
 
-Podés combinar los tres filtros a la vez. El botón **✕ Limpiar** quita todos los filtros.
-
-#### Agregar un nuevo componente
-
-1. Hacé clic en **+ Nuevo Componente** (arriba a la derecha)
-2. Completá el formulario:
-   - **Código (SKU)** *(obligatorio)* — identificador único del producto, ej: `RAM-DDR4-8GB-KIN`. No puede repetirse.
-   - **Nombre** *(obligatorio)* — nombre descriptivo del producto
-   - **Categoría** *(obligatorio)* — seleccioná una de la lista (se administran desde la pantalla Categorías)
-   - **Marca** — opcional, ej: Kingston, Seagate, ASUS
-   - **Unidad** — cómo se cuenta: Unidad, Pieza, Caja, Metro, Par
-   - **Stock Inicial** — cuántas unidades hay al momento de agregar el producto
-   - **Stock Mínimo** — cuando el stock baje de este número, el producto aparece como "Stock Bajo" en el Dashboard
-   - **Descripción** — especificaciones técnicas u observaciones
-3. Hacé clic en **💾 Guardar**
-
-#### Editar un producto
-
-Hacé clic en el ícono ✏️ en la fila del producto. Podés cambiar nombre, categoría, marca, unidad, descripción y stock mínimo.
-
-> **Nota:** Para modificar la cantidad en stock, usá la pantalla **Movimientos** (no se edita directamente aquí para mantener el historial).
-
-#### Ver detalles de un producto
-
-Hacé clic en el **nombre** del producto (aparece en azul). Se abre una ventana con todos los datos, incluida la fecha de creación y última actualización.
-
-#### Eliminar un producto
-
-Hacé clic en 🗑️. Se pedirá confirmación. Al eliminar un producto **también se elimina su historial de movimientos**.
+### Editar o Eliminar
+*   Si te equivocaste al cargar un monto o seleccionaste mal a los involucrados, busca el gasto en la lista y presiona el ícono del **lápiz ✏️** a la derecha.
+*   Al modificarlo y guardar, todos los saldos en el Dashboard se **recalcularán instantáneamente**.
+*   Para borrar un gasto que no correspondía, usa el ícono del **basurero 🗑️**.
 
 ---
 
-### 🔄 Movimientos de Stock
+## 3. Exportar a Excel o Google Sheets
 
-Acá se registran las entradas (compras/ingresos) y salidas (ventas/consumo) de stock.
+Si necesitas enviar un resumen al grupo de WhatsApp, guardarlo por seguridad, o si tu familia utiliza Google Sheets (Documentos de Google) en lugar de Excel:
+1.  Ve a la pestaña **"Exportar a Excel"**.
+2.  Haz clic en **"Descargar Planilla"**.
+3.  Se generará un archivo `.xlsx` con la fecha actual en tu computadora.
 
-#### Registrar un movimiento
+**¿Cómo abrirlo si no tienen Excel? ¡Usando Google Sheets!**
+1. Entra a [Google Drive](https://drive.google.com) desde el navegador.
+2. Haz clic en **+ Nuevo** y selecciona **Subir archivo**.
+3. Selecciona el archivo `.xlsx` que acabas de descargar de la aplicación.
+4. Una vez que se suba, hazle doble clic. ¡Se abrirá en Google Sheets con todo el diseño y las pestañas funcionando perfectamente!
 
-1. Elegí el **Tipo de movimiento**:
-   - **▲ Entrada** — cuando recibís mercadería (compra, devolución de cliente, ajuste)
-   - **▼ Salida (Venta)** — cuando sale mercadería (venta, uso interno, devolución a proveedor)
+**¿Qué contiene el archivo?**
+El archivo tiene dos hojas (pestañas abajo):
+*   **Gastos Detallados:** La lista de todo lo que compraron, quién pagó, y quiénes estaban marcados bajo la columna "Aplica A".
+*   **Resumen y Saldos:** Los saldos de deuda con los textos completamente detallados (Ej: "SALDO FINAL LUANA (Pagó - Consumió)") para evitar confusiones.
 
-2. Seleccioná el **Producto** de la lista. Se muestra el stock actual y el mínimo.
+## 4. Detalle por Persona
 
-3. Ingresá la **Cantidad**. Para salidas, si la cantidad supera el stock disponible, el sistema la rechaza con un mensaje de error.
-
-4. Seleccioná el **Motivo** de la lista.
-
-5. Agregá **Notas** opcionales (ej: número de factura, nombre del cliente).
-
-6. Hacé clic en **▲ Registrar Ingreso** o **▼ Registrar Salida / Venta**.
-
-Después de registrar, aparece un mensaje de confirmación con el **nuevo stock resultante**.
-
-#### Historial de movimientos
-
-A la derecha se muestra el historial completo. Podés filtrarlo por:
-- **Producto** — ver solo los movimientos de un artículo en particular
-- **Tipo** — ver solo entradas o solo salidas
+Si quieres verificar por qué tu saldo final es el que es o revisar si te cobraron algo que no correspondía, ve a la pestaña **"Detalle por Persona"**.
+1. Allí verás un menú desplegable para elegir a **Steve, Luana o Noe**.
+2. Al seleccionar a alguien, la tabla filtrará automáticamente para mostrar **solo los tickets donde esa persona fue marcada** (o donde Máximo fue marcado, en el caso de Noe).
+3. Verás una columna especial llamada **"Su Parte"**. Esa columna te dice exactamente cuánta plata de ese ticket en particular se te sumó a tu cuenta como consumo personal.
 
 ---
 
-### 📂 Categorías
+## 5. Reinicio Mensual de Cuentas (Cierre de Mes)
 
-Administrá las categorías que se usan para clasificar los productos.
-
-#### Agregar una categoría
-
-1. En el formulario de la izquierda, escribí el **Nombre** de la nueva categoría
-2. Opcionalmente, agregá una **Descripción**
-3. Hacé clic en **+ Agregar Categoría**
-
-#### Eliminar una categoría
-
-Hacé clic en 🗑️ junto a la categoría. Solo se puede eliminar si **ningún producto la está usando**. Si tiene productos asociados, el sistema lo informa y no permite el borrado.
-
-**Categorías preconfiguradas:** Al instalar la aplicación ya vienen cargadas las categorías más comunes para PC (CPU, RAM, Almacenamiento, Tarjetas de Video, etc.).
+Cuando termine el mes o todos se hayan pagado lo que debían y quieran empezar de cero:
+1. Ve a la pantalla principal **"Saldos y Resumen"**.
+2. Arriba a la derecha encontrarás un botón rojo que dice **"⚠️ Reiniciar Cuentas"**.
+3. Al presionarlo, la aplicación te mostrará un cartel de confirmación por seguridad.
+4. **IMPORTANTE:** Si aceptas, se borrará absolutamente todo el historial de gastos y todas las cuentas volverán a $0.00. 
+*Sugerencia:* Antes de reiniciar las cuentas, te recomendamos descargar el Excel o hacer una copia de seguridad para que el mes viejo te quede guardado como archivo.
 
 ---
 
-### 📊 Excel — Importar y Exportar
-
-#### Exportar a Excel
-
-1. En la pantalla **Excel**, hacé clic en **📥 Exportar Stock (.xlsx)**
-2. Se descarga automáticamente un archivo con el nombre `stock_YYYY-MM-DD.xlsx`
-3. El archivo tiene **dos hojas**:
-   - **Hoja 1 — Stock Actual:** todos los productos con código, nombre, marca, categoría, stock actual y mínimo
-   - **Hoja 2 — Historial Movimientos:** todo el registro de entradas y salidas con fecha y motivo
-
-#### Importar desde Excel
-
-Permite actualizar el stock masivamente desde un archivo `.xlsx`.
-
-**Formato del archivo:**
-La primera hoja del Excel debe tener los siguientes encabezados en la primera fila:
-
-| Código | Nombre | Categoría | Marca | Unidad | Stock Actual | Stock Mínimo | Descripción |
-|---|---|---|---|---|---|---|---|
-| RAM-8GB | Memoria RAM 8GB DDR4 | Memorias RAM | Kingston | unidad | 10 | 2 | 3200MHz |
-
-> Los únicos campos obligatorios son **Código** y **Nombre**. Los demás pueden dejarse vacíos.
-
-**Cómo importar:**
-1. Hacé clic en **📤 Seleccionar archivo Excel** (o arrastrá el archivo a la zona punteada)
-2. Elegí el archivo `.xlsx` o `.xls`
-3. El sistema procesa cada fila:
-   - Si el **Código** ya existe → actualiza el stock y registra el movimiento automáticamente
-   - Si el **Código** no existe → crea el producto nuevo
-   - Las categorías nuevas se crean automáticamente
-4. Al terminar se muestra un resumen: cuántos productos se crearon, actualizaron u omitieron
-
----
-
-### 💾 Backup (Copia de Seguridad)
-
-El botón **💾 Backup** está en la parte inferior de la barra lateral izquierda, siempre visible desde cualquier pantalla.
-
-**Cómo hacer un backup:**
-1. Hacé clic en **💾 Backup**
-2. Se abre un diálogo para elegir dónde guardar el archivo
-3. El nombre sugerido es `backup_stock_YYYY-MM-DD.db`
-4. Elegí la carpeta (ej: un pendrive, carpeta de Documentos, etc.) y hacé clic en **Guardar**
-5. Aparece una notificación verde confirmando que el backup se guardó correctamente
-
-**¿Con qué frecuencia hacer backup?**
-Se recomienda hacer un backup al menos una vez por semana, o antes de cualquier importación masiva de Excel.
-
-**¿Cómo restaurar un backup?**
-1. Cerrá la aplicación
-2. Navegá a `C:\Users\[tu usuario]\AppData\Roaming\control-stock-pc\`
-3. Renombrá el archivo `stock.db` existente a `stock_viejo.db` (por si acaso)
-4. Copiá tu archivo de backup y renombralo a `stock.db`
-5. Abrí la aplicación normalmente
-
----
-
-## Preguntas frecuentes
-
-**¿Dónde se guardan mis datos?**
-En `C:\Users\[tu usuario]\AppData\Roaming\control-stock-pc\stock.db`. Esta carpeta no se toca si desinstalás la aplicación.
-
-**¿Puedo usar la app en más de una computadora?**
-Cada instalación tiene su propia base de datos local. Para compartir datos entre computadoras, exportá el Excel desde una máquina e importalo en la otra.
-
-**¿Puedo modificar el stock directamente sin registrar un movimiento?**
-No — el diseño es intencional. Toda modificación de stock queda registrada en el historial para poder auditar entradas y salidas. Si necesitás corregir un error, registrá un movimiento de "Ajuste de inventario".
-
-**¿Qué pasa si cierro la app sin guardar?**
-No hay nada que guardar manualmente. Cada acción (agregar producto, registrar movimiento, etc.) se guarda automáticamente en la base de datos en el momento en que la confirmás.
-
-**El Excel que exporté, ¿puedo editarlo y volver a importarlo?**
-Sí. El formato del Excel exportado es compatible con el importador. Solo asegurate de no cambiar los encabezados de columna ni el formato del campo **Código**.
+## 6. Copia de Seguridad (Backup)
+Abajo de todo a la izquierda tienes un botón que dice **"💾 Copia de Seguridad"**. 
+Si presionas ese botón, podrás descargar el archivo interno `JSON` de la base de datos a donde tú quieras (por ejemplo a un Pendrive o Google Drive). Esto es muy útil por si alguna vez quieres formatear la PC y no quieres perder el historial de los gastos, o justo antes de hacer un Cierre de Mes.

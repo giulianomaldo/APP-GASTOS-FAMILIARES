@@ -1,21 +1,19 @@
 import { useState } from 'react'
 import { HashRouter, Routes, Route, NavLink } from 'react-router-dom'
-import Dashboard from './pages/Dashboard.jsx'
-import Products from './pages/Products.jsx'
-import StockMovement from './pages/StockMovement.jsx'
-import ImportExport from './pages/ImportExport.jsx'
-import Categories from './pages/Categories.jsx'
+import DashboardGastos from './pages/DashboardGastos.jsx'
+import Gastos from './pages/Gastos.jsx'
+import ExportarExcel from './pages/ExportarExcel.jsx'
+import DetallePersona from './pages/DetallePersona.jsx'
 
 const NAV = [
-  { to: '/',           icon: '🖥️',  label: 'Dashboard'        },
-  { to: '/products',   icon: '📦',  label: 'Stock / Productos' },
-  { to: '/movement',   icon: '🔄',  label: 'Movimientos'       },
-  { to: '/categories', icon: '📂',  label: 'Categorías'        },
-  { to: '/excel',      icon: '📊',  label: 'Excel'             },
+  { to: '/',        icon: '📊', label: 'Saldos y Resumen' },
+  { to: '/gastos',  icon: '💳', label: 'Control de Gastos' },
+  { to: '/detalle', icon: '👤', label: 'Detalle por Persona' },
+  { to: '/excel',   icon: '📥', label: 'Exportar a Excel'  },
 ]
 
 export default function App() {
-  const [toast, setToast] = useState(null)   // { type: 'ok'|'err', msg: '' }
+  const [toast, setToast] = useState(null)
   const [backing, setBacking] = useState(false)
 
   const handleBackup = async () => {
@@ -26,7 +24,7 @@ export default function App() {
     try {
       const result = await window.electronAPI.backupDB()
       if (result.success) {
-        setToast({ type: 'ok', msg: `✅ Backup guardado correctamente.` })
+        setToast({ type: 'ok', msg: `✅ Copia de seguridad guardada.` })
       } else if (result.message !== 'Cancelado') {
         setToast({ type: 'err', msg: `❌ ${result.message}` })
       }
@@ -44,8 +42,8 @@ export default function App() {
         {/* ─── Sidebar ─────────────────────────────────── */}
         <aside className="sidebar">
           <div className="sidebar-header">
-            <div className="sidebar-title">📦 Control Stock</div>
-            <div className="sidebar-subtitle">Componentes PC</div>
+            <div className="sidebar-title">Gastos Familiares</div>
+            <div className="sidebar-subtitle">Luana, Steve, Noe, Maximo</div>
           </div>
 
           <nav className="sidebar-nav">
@@ -63,36 +61,32 @@ export default function App() {
           </nav>
 
           {/* ─── Backup Button ───────────────────────── */}
-          <div style={{ padding: '8px 10px', borderTop: '1px solid rgba(255,255,255,0.15)' }}>
+          <div style={{ padding: '8px 16px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
             <button
-              className="btn w-100"
+              className="btn"
               onClick={handleBackup}
               disabled={backing}
               style={{
+                width: '100%',
                 justifyContent: 'center',
-                background: 'rgba(255,255,255,0.12)',
-                color: '#FFFFFF',
-                border: '1px solid rgba(255,255,255,0.25)',
-                fontSize: 11,
-                boxShadow: 'none',
+                background: 'rgba(255,255,255,0.05)',
+                border: '1px solid rgba(255,255,255,0.1)',
+                fontSize: 13,
+                color: '#94a3b8'
               }}
-              title="Guardar copia de seguridad de la base de datos"
             >
-              {backing ? '⏳ Guardando…' : '💾 Backup'}
+              {backing ? '⏳ Guardando…' : '💾 Copia de Seguridad'}
             </button>
           </div>
-
-          <div className="sidebar-footer">v1.0.0</div>
         </aside>
 
         {/* ─── Main ────────────────────────────────────── */}
         <main className="main-content">
           <Routes>
-            <Route path="/"           element={<Dashboard />} />
-            <Route path="/products"   element={<Products />} />
-            <Route path="/movement"   element={<StockMovement />} />
-            <Route path="/categories" element={<Categories />} />
-            <Route path="/excel"      element={<ImportExport />} />
+            <Route path="/"        element={<DashboardGastos />} />
+            <Route path="/gastos"  element={<Gastos />} />
+            <Route path="/detalle" element={<DetallePersona />} />
+            <Route path="/excel"   element={<ExportarExcel />} />
           </Routes>
         </main>
       </div>
@@ -104,15 +98,14 @@ export default function App() {
           bottom: 20,
           left: '50%',
           transform: 'translateX(-50%)',
-          background: toast.type === 'ok' ? '#1E8449' : '#C0392B',
-          color: '#FFFFFF',
-          padding: '8px 20px',
-          fontSize: 12,
-          fontFamily: 'Tahoma, sans-serif',
-          border: `1px solid ${toast.type === 'ok' ? '#17643A' : '#922B21'}`,
-          boxShadow: '2px 2px 6px rgba(0,0,0,0.4)',
+          background: toast.type === 'ok' ? '#10b981' : '#ef4444',
+          color: '#ffffff',
+          padding: '12px 24px',
+          borderRadius: '8px',
+          fontSize: 14,
+          fontWeight: 600,
+          boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
           zIndex: 9999,
-          whiteSpace: 'nowrap',
         }}>
           {toast.msg}
         </div>
