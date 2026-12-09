@@ -1,12 +1,23 @@
-import { getExcelExportUrl } from '../api'
+import { useEffect, useState } from 'react'
+import { getConfiguracion, getExcelExportUrl } from '../api'
 
 export default function ExportarExcel() {
   const exportUrl = getExcelExportUrl()
+  const [currency, setCurrency] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    getConfiguracion()
+      .then(configuration => setCurrency(configuration.configuracion.moneda))
+      .catch(loadError => setError(loadError.message))
+  }, [])
 
   return (
     <div style={{ maxWidth: 800 }}>
       <h1 className="page-title">Exportar a Excel</h1>
       <p className="page-description">Descarga el historial de gastos y el resumen de saldos actuales.</p>
+      {currency && <p className="page-description">Moneda configurada: <strong>{currency}</strong></p>}
+      {error && <div className="setup-error" role="alert">{error}</div>}
 
       <div className="card" style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
         <div style={{ fontSize: 48 }}>📥</div>

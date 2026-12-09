@@ -4,7 +4,7 @@
 interface ConfiguracionHogar {
   id: string;
   onboardingCompletado: boolean;
-  moneda: string; // ej: "ARS"
+  moneda: string; // Código ISO 4217 de tres letras
   // Qué pasa con un invitado si al cargar el gasto no se indica quién lo absorbe
   reglaInvitadoPorDefecto: 'DIVIDIR_ENTRE_PRESENTES' | 'ABSORBE_RESPONSABLE_FIJO';
   responsableInvitadosPorDefectoId: string | null; // FK -> Integrante

@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getConfiguracion, getNetworkInfo, saveConfiguracion } from '../api'
+import { isCurrencyCode } from '../utils/formatMoney'
 
 const STEPS = [
   'Integrantes',
   'Absorciones',
   'Invitados',
   'Categorías',
+]
+
+const CURRENCIES = [
+  { code: 'ARS', label: 'Pesos argentinos (ARS)' },
+  { code: 'USD', label: 'Dólares estadounidenses (USD)' },
 ]
 
 const CATEGORY_GROUPS = [
@@ -79,7 +85,7 @@ function createForm(configuration, onboarding) {
     reglasAbsorcion: configuration?.reglasAbsorcion || [],
     reglasInvitado: configuration?.reglasInvitado || [],
     categorias,
-    moneda: settings.moneda || 'ARS',
+    moneda: settings.moneda || '',
     reglaInvitadoPorDefecto: settings.reglaInvitadoPorDefecto || 'DIVIDIR_ENTRE_PRESENTES',
     responsableInvitadosPorDefectoId: settings.responsableInvitadosPorDefectoId || '',
   }
@@ -129,13 +135,8 @@ function validateMembers(members) {
   return ''
 }
 
-function validateForm(form) {
-  const memberError = validateMembers(form.integrantes)
-  if (memberError) return memberError
+function validateGuestSettings(form) {
   const activeMembers = form.integrantes.filter(member => member.activo !== false)
-
-  const absorptionError = validateAbsorptions(form.reglasAbsorcion, form.integrantes)
-  if (absorptionError) return absorptionError
 
   if (!['DIVIDIR_ENTRE_PRESENTES', 'ABSORBE_RESPONSABLE_FIJO'].includes(form.reglaInvitadoPorDefecto)) {
     return 'Selecciona qué regla aplicar cuando hay invitados.'
@@ -151,12 +152,28 @@ function validateForm(form) {
       return `La regla de "${rule.etiqueta}" debe asignarse a integrantes activos.`
     }
   }
+  return ''
+}
 
+function validateCategories(form) {
   const activeCategories = form.categorias.filter(category => category.activa !== false)
   if (activeCategories.length === 0) return 'Activa al menos una categoría de gastos.'
   if (activeCategories.some(category => !category.nombre.trim())) return 'Completa el nombre de cada categoría activa.'
-  if (!/^[A-Z]{3}$/.test(form.moneda.trim().toUpperCase())) return 'La moneda debe ser un código de tres letras, por ejemplo ARS o USD.'
+  if (!isCurrencyCode(form.moneda)) return 'Selecciona una moneda válida.'
   return ''
+}
+
+function validateForm(form) {
+  const memberError = validateMembers(form.integrantes)
+  if (memberError) return memberError
+
+  const absorptionError = validateAbsorptions(form.reglasAbsorcion, form.integrantes)
+  if (absorptionError) return absorptionError
+
+  const guestError = validateGuestSettings(form)
+  if (guestError) return guestError
+
+  return validateCategories(form)
 }
 
 export default function Configuracion({ onboarding = false, initialConfiguration, onComplete }) {
@@ -325,7 +342,7 @@ export default function Configuracion({ onboarding = false, initialConfiguration
       : step === 1
         ? validateAbsorptions(form.reglasAbsorcion, form.integrantes)
         : step === 2
-          ? validateForm({ ...form, categorias: form.categorias.length ? form.categorias : suggestedCategories() })
+          ? validateGuestSettings(form)
           : ''
     if (message) {
       setError(message)
@@ -589,15 +606,21 @@ export default function Configuracion({ onboarding = false, initialConfiguration
         </div>
       </div>
       <div className="form-group setup-currency">
-        <label htmlFor="house-currency">Moneda (código de tres letras)</label>
-        <input
+        <label htmlFor="house-currency">Moneda</label>
+        <select
           id="house-currency"
-          className="input"
-          maxLength="3"
+          className="select"
           value={form.moneda}
-          onChange={event => updateForm('moneda', event.target.value.toUpperCase())}
-          placeholder="ARS"
-        />
+          onChange={event => updateForm('moneda', event.target.value)}
+        >
+          <option value="">Seleccionar moneda</option>
+          {CURRENCIES.map(currency => (
+            <option key={currency.code} value={currency.code}>{currency.label}</option>
+          ))}
+          {form.moneda && !CURRENCIES.some(currency => currency.code === form.moneda) && (
+            <option value={form.moneda}>{form.moneda} (moneda actual)</option>
+          )}
+        </select>
       </div>
       <div className="setup-category-groups">
         {CATEGORY_GROUPS.map(group => (

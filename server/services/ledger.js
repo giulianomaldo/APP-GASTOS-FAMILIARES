@@ -104,7 +104,10 @@ function buildExpense(expense, context) {
   assertDate(expense.fecha, 'La fecha del gasto')
   const members = context.integrantes || []
   const memberById = new Map(members.map(member => [member.id, member]))
-  const memberIds = new Set(members.filter(member => member.activo !== false).map(member => member.id))
+  const memberIds = new Set((context.allowInactive
+    ? members
+    : members.filter(member => member.activo !== false)
+  ).map(member => member.id))
   const categories = context.categorias || []
   const category = categories.find(item => item.id === expense.categoriaId)
   const tipoBase = expense.tipoBase || (category && category.tipoBase)

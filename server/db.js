@@ -279,6 +279,17 @@ module.exports = {
     const onboardingCompleted = configuration.configuracion
       ? Boolean(configuration.configuracion.onboardingCompletado)
       : true
+    const currencyCode = String((configuration.configuracion || {}).moneda || '').trim().toUpperCase()
+    if (onboardingCompleted) {
+      if (!/^[A-Z]{3}$/.test(currencyCode)) {
+        throw new Error('Configura un código de moneda ISO 4217 válido de tres letras.')
+      }
+      try {
+        new Intl.NumberFormat(undefined, { style: 'currency', currency: currencyCode })
+      } catch {
+        throw new Error('Configura un código de moneda ISO 4217 válido de tres letras.')
+      }
+    }
     if (onboardingCompleted && members.filter(member => member.activo !== false && member.esPermanente !== false).length === 0) {
       throw new Error('La configuración debe incluir al menos un integrante permanente activo.')
     }
@@ -291,6 +302,7 @@ module.exports = {
     state.configuracion = {
       ...state.configuracion,
       ...(configuration.configuracion || {}),
+      ...(currencyCode ? { moneda: currencyCode } : {}),
       onboardingCompletado: onboardingCompleted,
     }
     state.integrantes = members.map(member => ({ ...member, nombre: member.nombre.trim() }))
@@ -317,6 +329,12 @@ module.exports = {
     state.obligaciones.push(...built.obligaciones)
     return built.gasto
   }),
+  previewExpense: expense => read(state => {
+    if (!state.configuracion.onboardingCompletado) {
+      throw new Error('Completa la configuración inicial antes de cargar gastos.')
+    }
+    return ledger.buildExpense({ ...expense, id: 'preview' }, contextOf(state))
+  }),
   updateExpense: (id, expense) => transact(state => {
     const index = state.gastos.findIndex(item => item.id === id)
     if (index < 0) return null
@@ -326,7 +344,7 @@ module.exports = {
       id: current.id,
       creadoEn: current.creadoEn,
       fecha: expense.fecha || current.fecha,
-    }, contextOf(state))
+    }, { ...contextOf(state), allowInactive: true })
     state.gastos[index] = built.gasto
     state.obligaciones = state.obligaciones.filter(item => item.gastoId !== id).concat(built.obligaciones)
     return true
@@ -369,6 +387,11 @@ module.exports = {
     return saved
   }),
   getPayments: () => read(state => state.pagos),
+  deletePayment: id => transact(state => {
+    const previousLength = state.pagos.length
+    state.pagos = state.pagos.filter(payment => payment.id !== id)
+    return state.pagos.length !== previousLength
+  }),
   getBalances: () => read(state => ({
     ...ledger.calculateBalances(state.obligaciones, state.pagos),
     obligaciones: state.obligaciones,

@@ -53,11 +53,27 @@ function networkInfo() {
   }
 }
 
+function isAllowedOrigin(origin) {
+  if (!origin || origin === 'null' || origin === 'http://localhost:5173' || origin === 'http://127.0.0.1:5173') {
+    return true
+  }
+  try {
+    const parsed = new URL(origin)
+    if (parsed.protocol !== 'http:' || Number(parsed.port) !== PORT) return false
+    if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') return true
+    return Object.values(os.networkInterfaces())
+      .flat()
+      .some(address => address && !address.internal &&
+        (address.family === 'IPv4' || address.family === 4) &&
+        address.address === parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
 app.use(cors({
   origin(origin, callback) {
-    const allowed = !origin ||
-      origin === 'null' ||
-      /^http:\/\/(localhost|127\.0\.0\.1):5173$/.test(origin)
+    const allowed = isAllowedOrigin(origin)
     callback(allowed ? null : new Error('Origen no permitido'), allowed)
   },
 }))
@@ -67,6 +83,7 @@ app.use(express.urlencoded({ extended: true, limit: '1mb' }))
 app.use('/api/gastos', require('./routes/gastos'))
 app.use('/api/configuracion', require('./routes/configuration'))
 app.use('/api/pagos', require('./routes/payments'))
+app.use('/api/excel', require('./routes/excel'))
 app.get('/api/network-info', (_req, res) => res.json(networkInfo()))
 app.get('/api/ping', (_req, res) => res.json({ ok: true }))
 

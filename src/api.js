@@ -49,6 +49,10 @@ export async function createGasto(gasto) {
   return sendJson('/gastos', 'POST', gasto)
 }
 
+export async function previewGasto(gasto) {
+  return sendJson('/gastos/preview', 'POST', gasto)
+}
+
 export async function updateGasto(id, gasto) {
   return sendJson(`/gastos/${id}`, 'PUT', gasto)
 }
@@ -91,6 +95,10 @@ export async function getPagos() {
 
 export async function createPago(payment) {
   return sendJson('/pagos', 'POST', payment)
+}
+
+export async function deletePago(id) {
+  return (await request(`/pagos/${id}`, { method: 'DELETE' })).json()
 }
 
 export async function getNetworkInfo() {

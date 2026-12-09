@@ -107,6 +107,16 @@ router.get('/saldos', async (_req, res) => {
   }
 })
 
+router.post('/preview', async (req, res) => {
+  try {
+    const members = await db.getMembers()
+    const input = normalizeExpense(req.body, members)
+    res.json(await db.previewExpense(input))
+  } catch (error) {
+    res.status(400).json({ error: error.message })
+  }
+})
+
 router.post('/', async (req, res) => {
   try {
     const members = await db.getMembers()

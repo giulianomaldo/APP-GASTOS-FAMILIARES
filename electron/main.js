@@ -50,7 +50,7 @@ function createWindow() {
     height: 700,
     minWidth: 860,
     minHeight: 560,
-    title: 'Gastos Familiares',
+    title: 'Gastos del Hogar',
     backgroundColor: '#0f172a',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

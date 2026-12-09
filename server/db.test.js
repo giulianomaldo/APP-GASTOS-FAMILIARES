@@ -39,11 +39,11 @@ test('migra el formato anterior preservando integrantes, gastos y transferencias
   const previousPath = process.env.GASTOS_DB_PATH
   try {
     fs.writeFileSync(databasePath, JSON.stringify({
-      integrantes: ['Ana', 'Luis'],
+      integrantes: ['Persona A', 'Persona B'],
       nextId: 3,
       gastos: [
-        { id: 1, fecha: '2026-01-01', concepto: 'Almacén', monto: 10, pagado_por: ['Ana'], involucrados: ['Ana', 'Luis'] },
-        { id: 2, fecha: '2026-01-02', concepto: '💸 Transferencia / Devolución', monto: 2, pagado_por: ['Ana'], involucrados: ['Luis'] },
+        { id: 1, fecha: '2026-01-01', concepto: 'Almacén', monto: 10, pagado_por: ['Persona A'], involucrados: ['Persona A', 'Persona B'] },
+        { id: 2, fecha: '2026-01-02', concepto: '💸 Transferencia / Devolución', monto: 2, pagado_por: ['Persona A'], involucrados: ['Persona B'] },
       ],
     }))
     const db = loadIsolatedDatabase(databasePath)
@@ -69,7 +69,7 @@ test('cambios posteriores de reglas no reescriben el snapshot ni la obligación 
   try {
     const db = loadIsolatedDatabase(databasePath)
     const baseConfig = {
-      configuracion: { onboardingCompletado: true, reglaInvitadoPorDefecto: 'DIVIDIR_ENTRE_PRESENTES' },
+      configuracion: { onboardingCompletado: true, moneda: 'USD', reglaInvitadoPorDefecto: 'DIVIDIR_ENTRE_PRESENTES' },
       integrantes: ['a', 'b', 'c'].map(id => ({ id, nombre: id.toUpperCase(), activo: true })),
       reglasAbsorcion: [],
       reglasInvitado: [{ id: 'guest-rule', etiqueta: 'Amiga', absorbePorIds: ['b'] }],
@@ -112,13 +112,54 @@ test('si una migración encuentra un registro inválido conserva intacto el JSON
   const databasePath = path.join(directory, 'store.json')
   const previousPath = process.env.GASTOS_DB_PATH
   const original = JSON.stringify({
-    integrantes: ['Ana'],
-    gastos: [{ id: 1, fecha: '2026-01-01', concepto: 'Error', monto: 0, pagado_por: ['Ana'], involucrados: ['Ana'] }],
+    integrantes: ['Persona A'],
+    gastos: [{ id: 1, fecha: '2026-01-01', concepto: 'Error', monto: 0, pagado_por: ['Persona A'], involucrados: ['Persona A'] }],
   })
   try {
     fs.writeFileSync(databasePath, original)
     assert.throws(() => loadIsolatedDatabase(databasePath), /monto o pagador inválido/)
     assert.equal(fs.readFileSync(databasePath, 'utf8'), original)
+  } finally {
+    delete require.cache[require.resolve('./db')]
+    if (previousPath === undefined) delete process.env.GASTOS_DB_PATH
+    else process.env.GASTOS_DB_PATH = previousPath
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('eliminar un pago restaura el saldo y la fecha FIFO anteriores', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'gastos-payment-delete-'))
+  const databasePath = path.join(directory, 'store.json')
+  const previousPath = process.env.GASTOS_DB_PATH
+  try {
+    const db = loadIsolatedDatabase(databasePath)
+    await db.saveConfiguration({
+      configuracion: { onboardingCompletado: true, moneda: 'USD', reglaInvitadoPorDefecto: 'DIVIDIR_ENTRE_PRESENTES' },
+      integrantes: [{ id: 'a', nombre: 'A' }, { id: 'b', nombre: 'B' }],
+      reglasAbsorcion: [],
+      reglasInvitado: [],
+      categorias: [{ id: 'food', nombre: 'Comida', tipoBase: 'COMPRAS' }],
+    })
+    await db.createExpense({
+      fecha: '2026-04-01',
+      descripcion: 'Compra',
+      montoTotalCentavos: 100,
+      categoriaId: 'food',
+      tipoBase: 'COMPRAS',
+      pagadores: [{ integranteId: 'a' }],
+      participantes: [{ tipo: 'integrante', integranteId: 'b' }],
+    })
+    const payment = await db.createPayment({
+      fecha: '2026-04-02',
+      deudorId: 'b',
+      acreedorId: 'a',
+      montoCentavos: 40,
+    })
+    assert.equal((await db.getBalances()).deudas[0].montoCentavos, 60)
+    assert.equal(await db.deletePayment(payment.id), true)
+    const afterDelete = (await db.getBalances()).deudas[0]
+    assert.equal(afterDelete.montoCentavos, 100)
+    assert.equal(afterDelete.desdeCuando, '2026-04-01')
   } finally {
     delete require.cache[require.resolve('./db')]
     if (previousPath === undefined) delete process.env.GASTOS_DB_PATH
