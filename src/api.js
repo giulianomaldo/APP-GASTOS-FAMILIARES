@@ -1,55 +1,60 @@
-// api.js
-const API_URL = 'http://127.0.0.1:3001/api'
+function resolveApiBase() {
+  if (typeof window === 'undefined') return 'http://127.0.0.1:3001/api'
+  const { protocol, hostname, port } = window.location
+  const isViteDevelopment = (hostname === 'localhost' || hostname === '127.0.0.1') && port === '5173'
+  if (protocol === 'file:' || isViteDevelopment) return 'http://127.0.0.1:3001/api'
+  return '/api'
+}
+
+const API_URL = resolveApiBase()
+
+async function request(path, options) {
+  const response = await fetch(`${API_URL}${path}`, options)
+  if (!response.ok) {
+    let message = `Error HTTP ${response.status}`
+    try {
+      const data = await response.json()
+      if (data.error) message = data.error
+    } catch {
+      // Keep the HTTP status when the server does not return JSON.
+    }
+    throw new Error(message)
+  }
+  return response
+}
+
+async function getJson(path) {
+  return (await request(path)).json()
+}
+
+async function sendJson(path, method, data) {
+  return (await request(path, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  })).json()
+}
 
 // ─── GASTOS ────────────────────────────────────────────────────────
 
 export async function getGastos() {
-  const res = await fetch(`${API_URL}/gastos`)
-  if (!res.ok) throw new Error('Error al obtener gastos')
-  return res.json()
+  return getJson('/gastos')
 }
 
 export async function getSaldos() {
-  const res = await fetch(`${API_URL}/gastos/saldos`)
-  if (!res.ok) throw new Error('Error al obtener saldos')
-  return res.json()
+  return getJson('/gastos/saldos')
 }
 
 export async function createGasto(gasto) {
-  const res = await fetch(`${API_URL}/gastos`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(gasto),
-  })
-  if (!res.ok) {
-    const data = await res.json()
-    throw new Error(data.error || 'Error al crear gasto')
-  }
-  return res.json()
+  return sendJson('/gastos', 'POST', gasto)
 }
 
 export async function updateGasto(id, gasto) {
-  const res = await fetch(`${API_URL}/gastos/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(gasto),
-  })
-  if (!res.ok) {
-    const data = await res.json()
-    throw new Error(data.error || 'Error al actualizar gasto')
-  }
-  return res.json()
+  return sendJson(`/gastos/${id}`, 'PUT', gasto)
 }
 
 export async function deleteGasto(id) {
-  const res = await fetch(`${API_URL}/gastos/${id}`, {
-    method: 'DELETE',
-  })
-  if (!res.ok) {
-    const data = await res.json()
-    throw new Error(data.error || 'Error al eliminar gasto')
-  }
-  return res.json()
+  return (await request(`/gastos/${id}`, { method: 'DELETE' })).json()
 }
 
 export function getExcelExportUrl() {
@@ -57,25 +62,37 @@ export function getExcelExportUrl() {
 }
 
 export async function resetAllGastos() {
-  const res = await fetch(`${API_URL}/gastos/reset/all`, { method: 'DELETE' })
-  if (!res.ok) throw new Error('Error al reiniciar gastos')
-  return res.json()
+  return (await request('/gastos/reset/all', { method: 'DELETE' })).json()
 }
 
 // ─── INTEGRANTES ────────────────────────────────────────────────────────
 
 export async function getIntegrantes() {
-  const res = await fetch(`${API_URL}/gastos/integrantes`)
-  if (!res.ok) throw new Error('Error al obtener integrantes')
-  return res.json()
+  return getJson('/gastos/integrantes')
 }
 
 export async function addIntegrante(nombre) {
-  const res = await fetch(`${API_URL}/gastos/integrantes`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ nombre })
-  })
-  if (!res.ok) throw new Error('Error al añadir integrante')
-  return res.json()
+  return sendJson('/gastos/integrantes', 'POST', { nombre })
+}
+
+// ─── CONFIGURACIÓN, PAGOS Y RED ─────────────────────────────────────────
+
+export async function getConfiguracion() {
+  return getJson('/configuracion')
+}
+
+export async function saveConfiguracion(configuration) {
+  return sendJson('/configuracion', 'PUT', configuration)
+}
+
+export async function getPagos() {
+  return getJson('/pagos')
+}
+
+export async function createPago(payment) {
+  return sendJson('/pagos', 'POST', payment)
+}
+
+export async function getNetworkInfo() {
+  return getJson('/network-info')
 }
