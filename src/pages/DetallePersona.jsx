@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { getConfiguracion, getGastos, getPagos, getSaldos } from '../api'
+import { formatDate } from '../utils/formatDate'
 import { formatMoney } from '../utils/formatMoney'
 
 function responsibilityAmounts(expense) {
@@ -157,40 +158,90 @@ export default function DetallePersona() {
   }
 
   const selectedMember = memberById.get(personId)
+  const oldestOwedDate = debtsOwed
+    .map(debt => debt.desdeCuando)
+    .filter(Boolean)
+    .sort()[0]
+  const totalOwed = debtsOwed.reduce((sum, debt) => sum + debt.montoCentavos, 0)
+  const totalOwing = debtsOwing.reduce((sum, debt) => sum + debt.montoCentavos, 0)
+  const activeMembers = selectableMembers.filter(member => member.activo !== false)
+  const previousMembers = selectableMembers.filter(member => member.activo === false)
   return (
-    <div>
-      <div className="mb-4">
-        <h1 className="page-title">Detalle por integrante</h1>
-        <p className="page-description">Pagos, responsabilidades, absorciones y movimientos de cuenta.</p>
+    <div className="person-detail-page">
+      <div className="person-detail-header">
+        <h1 className="page-title">Detalle por persona</h1>
+        <p className="page-description">Pagos, cuentas y movimientos de una persona.</p>
       </div>
 
-      <section className="card person-selector">
-        <label htmlFor="person-selector">Integrante</label>
-        <select id="person-selector" className="select" value={personId} onChange={event => setPersonId(event.target.value)}>
-          {selectableMembers.map(member => (
-            <option key={member.id} value={member.id}>
-              {member.nombre}{member.activo === false ? ' (inactivo)' : ''}
-            </option>
-          ))}
-        </select>
+      <section className="person-pill-selector" aria-label="Elegir persona">
+        {activeMembers.map(member => (
+          <button
+            type="button"
+            key={member.id}
+            className={`person-selector-card${personId === member.id ? ' selected' : ''}`}
+            onClick={() => setPersonId(member.id)}
+          >
+            <span className="person-avatar">{member.nombre.charAt(0).toLocaleUpperCase()}</span>
+            <strong>{member.nombre}</strong>
+          </button>
+        ))}
+        {previousMembers.length > 0 && (
+          <>
+            {previousMembers.map(member => (
+              <button
+                type="button"
+                key={member.id}
+                className={`person-selector-card previous${personId === member.id ? ' selected' : ''}`}
+                onClick={() => setPersonId(member.id)}
+              >
+                <span className="person-avatar">{member.nombre.charAt(0).toLocaleUpperCase()}</span>
+                <span><strong>{member.nombre}</strong><small>Anterior</small></span>
+              </button>
+            ))}
+          </>
+        )}
       </section>
 
       {selectedMember && (
         <>
           <div className="stats-grid person-stats">
-            <div className="card stat-card">
-              <div className="stat-label">Total pagado</div>
-              <div className="stat-value">{format(totalPaid / 100)}</div>
+            <div className="card stat-card person-stat paid">
+              <span className="person-stat-icon">✓</span>
+              <div>
+                <div className="stat-label">Total que pagó</div>
+                <div className="stat-value">{format(totalPaid / 100)}</div>
+              </div>
             </div>
-            <div className="card stat-card">
-              <div className="stat-label">Responsabilidad en gastos</div>
-              <div className="stat-value">{format(personalShare / 100)}</div>
+            <div className="card stat-card person-stat favor">
+              <span className="person-stat-icon">←</span>
+              <div>
+                <div className="stat-label">Le deben</div>
+                <div className="stat-value">{format(totalOwing / 100)}</div>
+              </div>
             </div>
-            <div className="card stat-card">
-              <div className="stat-label">Deuda neta</div>
-              <div className="stat-value">{format((balances?.saldosCentavos?.[personId] || 0) / 100)}</div>
+            <div className="card stat-card person-stat owes">
+              <span className="person-stat-icon">→</span>
+              <div>
+                <div className="stat-label">Debe</div>
+                <div className="stat-value">{format(totalOwed / 100)}</div>
+                {oldestOwedDate && <small>Desde {formatDate(oldestOwedDate)}</small>}
+              </div>
             </div>
           </div>
+
+          {absorbedMovements.length > 0 && (
+            <section className="card person-coverage-card">
+              <h2>Cómo se comparte su gasto</h2>
+              <div className="coverage-list">
+                {absorbedMovements.slice(0, 6).map(movement => (
+                  <div className="coverage-row" key={movement.id}>
+                    <span>{movement.descripcion}</span>
+                    <strong>{format(movement.montoCentavos / 100)}</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="card">
             <h2>Deudas en contra</h2>
@@ -198,7 +249,7 @@ export default function DetallePersona() {
               <div className="person-debt-list">
                 {debtsOwed.map(debt => (
                   <div className="person-debt-row" key={`${debt.deudorId}-${debt.acreedorId}`}>
-                    <span>Debe a <strong>{memberName(debt.acreedorId)}</strong> · Desde {debt.desdeCuando || 'fecha no disponible'}</span>
+                    <span>Debe a <strong>{memberName(debt.acreedorId)}</strong> · Desde {formatDate(debt.desdeCuando) || 'fecha no disponible'}</span>
                     <strong>{format(debt.montoCentavos / 100)}</strong>
                   </div>
                 ))}
@@ -212,7 +263,7 @@ export default function DetallePersona() {
               <div className="person-debt-list">
                 {debtsOwing.map(debt => (
                   <div className="person-debt-row" key={`${debt.deudorId}-${debt.acreedorId}`}>
-                    <span><strong>{memberName(debt.deudorId)}</strong> le debe · Desde {debt.desdeCuando || 'fecha no disponible'}</span>
+                    <span><strong>{memberName(debt.deudorId)}</strong> le debe · Desde {formatDate(debt.desdeCuando) || 'fecha no disponible'}</span>
                     <strong>{format(debt.montoCentavos / 100)}</strong>
                   </div>
                 ))}
@@ -228,7 +279,7 @@ export default function DetallePersona() {
                   <thead><tr><th>Fecha</th><th>Movimiento</th><th>Monto</th></tr></thead>
                   <tbody>{absorbedMovements.map(movement => (
                     <tr key={movement.id}>
-                      <td>{movement.fecha}</td><td>{movement.descripcion}</td><td>{format(movement.montoCentavos / 100)}</td>
+                      <td>{formatDate(movement.fecha)}</td><td>{movement.descripcion}</td><td>{format(movement.montoCentavos / 100)}</td>
                     </tr>
                   ))}</tbody>
                 </table>
@@ -239,15 +290,17 @@ export default function DetallePersona() {
           <section className="card">
             <h2>Cronología de movimientos</h2>
             {timeline.length ? (
-              <div className="table-container">
-                <table>
-                  <thead><tr><th>Fecha</th><th>Tipo</th><th>Descripción</th><th>Monto</th></tr></thead>
-                  <tbody>{timeline.map(item => (
-                    <tr key={item.id}>
-                      <td>{item.fecha}</td><td>{item.tipo}</td><td>{item.descripcion}</td><td>{format(item.montoCentavos / 100)}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
+              <div className="person-timeline">
+                {timeline.map(item => (
+                  <article className="timeline-row" key={item.id}>
+                    <div className="timeline-date">{formatDate(item.fecha)}</div>
+                    <span className={`timeline-kind ${item.tipo.toLocaleLowerCase().includes('pago') ? 'payment' : item.tipo.toLocaleLowerCase().includes('préstamo') ? 'loan' : 'expense'}`}>
+                      {item.tipo}
+                    </span>
+                    <div className="timeline-description">{item.descripcion}</div>
+                    <strong>{format(item.montoCentavos / 100)}</strong>
+                  </article>
+                ))}
               </div>
             ) : <p className="setup-muted">No hay movimientos vinculados a este integrante.</p>}
           </section>

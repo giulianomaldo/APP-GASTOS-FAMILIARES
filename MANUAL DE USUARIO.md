@@ -42,7 +42,7 @@ En **Exportar a Excel**, descarga el libro con las hojas de gastos, deudas netas
 
 ## 6. Acceso desde otra computadora
 
-En **Ajustes**, copia la dirección de red local. Abre esa dirección en el navegador de otra computadora conectada a la misma red. La PC principal debe permanecer encendida y la aplicación/servidor en ejecución. Ambos equipos comparten el mismo archivo JSON del servidor principal.
+En **Ajustes**, copia la dirección de red local o con el celular escanea el codigo QR. Abre esa dirección en el navegador de otra computadora conectada a la misma red. La PC principal debe permanecer encendida y la aplicación/servidor en ejecución. Ambos equipos comparten el mismo archivo JSON del servidor principal.
 
 ## 7. Copia de seguridad
 

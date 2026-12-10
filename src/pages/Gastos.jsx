@@ -7,6 +7,8 @@ import {
   previewGasto,
   updateGasto,
 } from '../api'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { formatDate } from '../utils/formatDate'
 import { formatMoney } from '../utils/formatMoney'
 
 const CATEGORY_GROUPS = [
@@ -100,18 +102,25 @@ function snapshotResponsibilities(expense) {
   return [...totals].map(([integranteId, montoCentavos]) => ({ integranteId, montoCentavos }))
 }
 
-export default function Gastos() {
+export default function Gastos({ openRequest = 0, onRequestHandled }) {
   const [gastos, setGastos] = useState([])
   const [configuration, setConfiguration] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [showModal, setShowModal] = useState(false)
+  const [expenseToDelete, setExpenseToDelete] = useState(null)
+  const [deletingExpense, setDeletingExpense] = useState(false)
+  const [searchText, setSearchText] = useState('')
+  const [personFilter, setPersonFilter] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [multiPayerMode, setMultiPayerMode] = useState(false)
   const [modalMode, setModalMode] = useState('create')
   const [form, setForm] = useState(null)
   const [preview, setPreview] = useState(null)
   const [previewError, setPreviewError] = useState('')
   const previewSequence = useRef(0)
+  const handledOpenRequest = useRef(0)
 
   const integrantes = useMemo(
     () => (configuration?.integrantes || []).filter(member => member.activo !== false),
@@ -179,10 +188,23 @@ export default function Gastos() {
   const openCreate = () => {
     setModalMode('create')
     setForm(createBlankForm(integrantes, categories))
+    setMultiPayerMode(false)
     setPreview(null)
     setError('')
     setShowModal(true)
   }
+
+  useEffect(() => {
+    if (openRequest === 0) {
+      handledOpenRequest.current = 0
+      return
+    }
+    if (openRequest > handledOpenRequest.current && !loading && configuration) {
+      handledOpenRequest.current = openRequest
+      openCreate()
+      onRequestHandled?.()
+    }
+  }, [openRequest, loading, configuration])
 
   const openEdit = gasto => {
     const members = configuration.integrantes || []
@@ -201,6 +223,7 @@ export default function Gastos() {
     }))
     const payerIds = savedPayers.map(payer => payer.integranteId)
     setModalMode('edit')
+    setMultiPayerMode(savedPayers.length > 1)
     setForm({
       id: gasto.id,
       descripcion: gasto.descripcion || gasto.concepto || '',
@@ -225,6 +248,10 @@ export default function Gastos() {
   }
 
   const togglePayer = integranteId => {
+    if (!multiPayerMode) {
+      updateForm({ pagadores: [{ integranteId, monto: '' }] })
+      return
+    }
     const selected = form.pagadores.some(payer => payer.integranteId === integranteId)
     updateForm({
       pagadores: selected
@@ -299,19 +326,60 @@ export default function Gastos() {
     }
   }
 
-  const handleDelete = async gasto => {
-    if (!window.confirm(`¿Eliminar el gasto "${gasto.descripcion || gasto.concepto}"?`)) return
+  const handleDelete = gasto => setExpenseToDelete(gasto)
+
+  const confirmDeleteExpense = async () => {
+    if (!expenseToDelete) return
+    setDeletingExpense(true)
     try {
-      await deleteGasto(gasto.id)
+      await deleteGasto(expenseToDelete.id)
+      setExpenseToDelete(null)
       await loadAll()
     } catch (deleteError) {
       setError(deleteError.message)
+    } finally {
+      setDeletingExpense(false)
     }
   }
 
   const memberName = id => configuration?.integrantes?.find(member => member.id === id)?.nombre || id
   const categoryName = id => configuration?.categorias?.find(category => category.id === id)?.nombre || 'Sin categoría'
   const previewDistribution = preview ? snapshotResponsibilities(preview.gasto) : []
+  const currency = configuration?.configuracion?.moneda
+  const filteredExpenses = gastos.filter(gasto => {
+    const text = `${gasto.descripcion || gasto.concepto || ''} ${categoryName(gasto.categoriaId)}`
+      .toLocaleLowerCase()
+    const matchesText = text.includes(searchText.toLocaleLowerCase())
+    const matchesPerson = !personFilter || (
+      (gasto.pagadores || []).some(payer => payer.integranteId === personFilter) ||
+      (gasto.participantesSnapshot || []).some(participant =>
+        participant.integranteId === personFilter ||
+        (participant.responsables || []).some(responsible => responsible.integranteId === personFilter)
+      ) ||
+      gasto.beneficiarioId === personFilter
+    )
+    const matchesCategory = !categoryFilter || gasto.categoriaId === categoryFilter
+    return matchesText && matchesPerson && matchesCategory
+  })
+
+  const selectExpenseTab = tipoBase => {
+    const firstCategory = categories.find(category =>
+      category.tipoBase === tipoBase &&
+      (category.activa !== false || category.id === form?.categoriaId)
+    )
+    if (firstCategory) updateForm({ categoriaId: firstCategory.id })
+  }
+
+  const getSaveDisabledReason = () => {
+    if (saving) return 'Guardando el gasto…'
+    if (!payload) return 'Completá el monto, la fecha y los datos principales.'
+    if (!preview || previewError) return previewError || 'Preparando el resumen del reparto…'
+    if (isLoan && (!form.prestamistaId || !form.beneficiarioId)) return 'Elegí quién prestó y a quién.'
+    if (!isLoan && form.pagadores.length === 0) return 'Elegí quién pagó.'
+    if (!isLoan && payload.participantes.length === 0) return 'Elegí quién participó o agregó invitados.'
+    return ''
+  }
+  const saveDisabledReason = form ? getSaveDisabledReason() : ''
 
   if (loading) return <div className="app-state">Cargando gastos…</div>
   if (error && !configuration) {
@@ -319,13 +387,13 @@ export default function Gastos() {
   }
 
   return (
-    <div>
-      <div className="flex-row justify-between mb-4">
+    <div className="expenses-page">
+      <div className="expense-page-header">
         <div>
-          <h1 className="page-title">Gastos</h1>
-          <p className="page-description">Registra gastos compartidos y préstamos entre integrantes.</p>
+          <h1 className="page-title">Gastos del hogar</h1>
+          <p className="page-description">Anotá quién pagó y cómo se comparte cada gasto.</p>
         </div>
-        <button className="btn" onClick={openCreate} disabled={!categories.length || !integrantes.length}>Nuevo gasto</button>
+        <button className="btn" onClick={openCreate} disabled={!categories.length || !integrantes.length}>+ Nuevo gasto</button>
       </div>
 
       {error && <div className="setup-error" role="alert">{error}</div>}
@@ -333,43 +401,72 @@ export default function Gastos() {
         <div className="card setup-empty">Configura integrantes y categorías activas en Ajustes antes de cargar gastos.</div>
       )}
 
-      <div className="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Descripción</th>
-              <th>Categoría</th>
-              <th>Monto</th>
-              <th>Pagadores</th>
-              <th>Participantes / Beneficiario</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {gastos.length === 0 ? (
-              <tr><td colSpan="7" className="table-empty">Todavía no hay gastos registrados.</td></tr>
-            ) : gastos.map(gasto => (
-              <tr key={gasto.id}>
-                <td>{gasto.fecha}</td>
-                <td>{gasto.descripcion || gasto.concepto}</td>
-                <td>{categoryName(gasto.categoriaId)}</td>
-                <td className="table-money">{formatMoney(gasto.montoTotalCentavos / 100, configuration.configuracion.moneda)}</td>
-                <td>{(gasto.pagadores || []).map(payer =>
-                  `${memberName(payer.integranteId)} (${formatMoney(payer.montoCentavos / 100, configuration.configuracion.moneda)})`
-                ).join(', ')}</td>
-                <td>{(gasto.participantesSnapshot || []).map(participant =>
-                  participant.tipo === 'invitado' ? participant.etiqueta : memberName(participant.integranteId)
-                ).join(', ') || (gasto.beneficiarioId ? memberName(gasto.beneficiarioId) : '—')}</td>
-                <td className="table-actions">
-                  <button className="btn-icon" type="button" onClick={() => openEdit(gasto)}>Editar</button>
-                  <button className="btn-icon danger-text" type="button" onClick={() => handleDelete(gasto)}>Eliminar</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="expense-filters">
+        <div className="expense-search">
+          <span aria-hidden="true">⌕</span>
+          <input
+            className="input"
+            value={searchText}
+            onChange={event => setSearchText(event.target.value)}
+            placeholder="Buscar descripción o categoría"
+          />
+        </div>
+        <select className="select" value={personFilter} onChange={event => setPersonFilter(event.target.value)} aria-label="Filtrar por persona">
+          <option value="">Todas las personas</option>
+          {configuration?.integrantes?.map(member => (
+            <option key={member.id} value={member.id}>
+              {member.nombre}{member.activo === false ? ' · Anterior' : ''}
+            </option>
+          ))}
+        </select>
+        <select className="select" value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)} aria-label="Filtrar por categoría">
+          <option value="">Todas las categorías</option>
+          {categories.map(category => <option key={category.id} value={category.id}>{category.nombre}</option>)}
+        </select>
       </div>
+
+      <section className="expense-list" aria-label="Listado de gastos">
+        {gastos.length === 0 ? (
+          <div className="expense-empty">
+            <span className="expense-empty-icon">＋</span>
+            <h2>Todavía no hay gastos</h2>
+            <p>Cuando registren el primer gasto, aparecerá aquí.</p>
+            <button className="btn" onClick={openCreate} disabled={!categories.length || !integrantes.length}>Cargar el primer gasto</button>
+          </div>
+        ) : filteredExpenses.length === 0 ? (
+          <div className="expense-empty compact">
+            <h2>No encontramos gastos con esos filtros</h2>
+            <button className="btn btn-secondary" type="button" onClick={() => { setSearchText(''); setPersonFilter(''); setCategoryFilter('') }}>Limpiar filtros</button>
+          </div>
+        ) : filteredExpenses.map(gasto => {
+          const payerNames = (gasto.pagadores || []).map(payer => memberName(payer.integranteId)).join(' + ')
+          const category = configuration.categorias?.find(item => item.id === gasto.categoriaId)
+          return (
+            <article className="expense-card" key={gasto.id}>
+              <div className="expense-card-main">
+                <span className="expense-category-icon" aria-hidden="true">
+                  {category?.tipoBase === 'SERVICIOS' ? '⌁' : category?.tipoBase === 'PRESTAMO_INFORMAL' ? '→' : '□'}
+                </span>
+                <div>
+                  <h2>{gasto.descripcion || gasto.concepto || categoryName(gasto.categoriaId)}</h2>
+                  <p>{categoryName(gasto.categoriaId)} · {formatDate(gasto.fecha)}</p>
+                </div>
+              </div>
+              <div className="expense-card-payer">
+                <span>Pagó</span>
+                <strong>{payerNames || 'Sin informar'}</strong>
+              </div>
+              <div className="expense-card-amount">
+                <strong>{formatMoney(gasto.montoTotalCentavos / 100, currency)}</strong>
+              </div>
+              <div className="table-actions">
+                <button className="btn btn-secondary btn-small" type="button" onClick={() => openEdit(gasto)}>Editar</button>
+                <button className="btn-icon danger-text" type="button" onClick={() => handleDelete(gasto)}>Eliminar</button>
+              </div>
+            </article>
+          )
+        })}
+      </section>
 
       {showModal && form && (
         <div className="modal-overlay">
@@ -377,41 +474,50 @@ export default function Gastos() {
             <div className="modal-header">
               <div>
                 <h2 className="modal-title">{modalMode === 'create' ? 'Nuevo gasto' : 'Editar gasto'}</h2>
-                <p className="setup-muted">Todos los importes se guardan en centavos para evitar redondeos.</p>
+                <p className="setup-muted">Completá los datos y mirá cómo quedó el reparto antes de guardar.</p>
               </div>
-              <button className="btn-icon" type="button" onClick={() => setShowModal(false)} aria-label="Cerrar">Cerrar</button>
+              <button className="btn-icon modal-close" type="button" onClick={() => setShowModal(false)} aria-label="Cerrar">✕</button>
             </div>
-            <form onSubmit={handleSave}>
-              <div className="expense-form-grid">
-                <div className="form-group">
-                  <label htmlFor="expense-category">Categoría</label>
-                  <select
-                    id="expense-category"
-                    className="select"
-                    required
-                    value={form.categoriaId}
-                    onChange={event => updateForm({ categoriaId: event.target.value })}
+            <form className="expense-modal-form" onSubmit={handleSave}>
+              <div className="expense-modal-body">
+              <div className="expense-kind-tabs" role="tablist" aria-label="Tipo de gasto">
+                {[
+                  { tipoBase: 'COMPRAS', label: 'Compra común' },
+                  { tipoBase: 'SERVICIOS', label: 'Servicio' },
+                  { tipoBase: 'PRESTAMO_INFORMAL', label: 'Préstamo personal' },
+                ].map(tab => (
+                  <button
+                    key={tab.tipoBase}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedCategory?.tipoBase === tab.tipoBase}
+                    className={selectedCategory?.tipoBase === tab.tipoBase ? 'active' : ''}
+                    onClick={() => selectExpenseTab(tab.tipoBase)}
                   >
-                    <option value="">Seleccionar categoría</option>
-                    {CATEGORY_GROUPS.map(group => {
-                      const options = (configuration.categorias || []).filter(category =>
-                        category.tipoBase === group.tipoBase &&
-                        (category.activa !== false || category.id === form.categoriaId)
-                      )
-                      return options.length > 0 ? (
-                        <optgroup label={group.label} key={group.tipoBase}>
-                          {options.map(category => (
-                            <option key={category.id} value={category.id}>
-                              {category.nombre}{category.activa === false ? ' (inactiva, histórica)' : ''}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ) : null
-                    })}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label htmlFor="expense-amount">Monto ({configuration.configuracion.moneda})</label>
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="expense-category-chips" aria-label="Categoría">
+                {categories.filter(category =>
+                  category.tipoBase === selectedCategory?.tipoBase &&
+                  (category.activa !== false || category.id === form.categoriaId)
+                ).map(category => (
+                  <button
+                    type="button"
+                    key={category.id}
+                    className={`category-chip${form.categoriaId === category.id ? ' selected' : ''}`}
+                    onClick={() => updateForm({ categoriaId: category.id })}
+                  >
+                    {category.nombre}
+                  </button>
+                ))}
+              </div>
+
+              <div className="expense-primary-fields">
+                <div className="expense-amount-field">
+                  <label htmlFor="expense-amount">Monto</label>
                   <input
                     id="expense-amount"
                     className="input"
@@ -425,14 +531,17 @@ export default function Gastos() {
                 </div>
                 <div className="form-group">
                   <label htmlFor="expense-date">Fecha</label>
-                  <input
-                    id="expense-date"
-                    className="input"
-                    type="date"
-                    required
-                    value={form.fecha}
-                    onChange={event => updateForm({ fecha: event.target.value })}
-                  />
+                  <div className="expense-date-control">
+                    <input
+                      id="expense-date"
+                      className="input"
+                      type="date"
+                      required
+                      value={form.fecha}
+                      onChange={event => updateForm({ fecha: event.target.value })}
+                    />
+                    <button type="button" className="btn btn-secondary btn-small" onClick={() => updateForm({ fecha: localDate() })}>Hoy</button>
+                  </div>
                 </div>
                 <div className="form-group">
                   <label htmlFor="expense-description">Descripción (opcional)</label>
@@ -441,23 +550,28 @@ export default function Gastos() {
                     className="input"
                     value={form.descripcion}
                     onChange={event => updateForm({ descripcion: event.target.value })}
-                    placeholder="Detalle del gasto"
+                    placeholder={
+                      isLoan ? 'Ej.: Dinero para una prenda'
+                        : selectedCategory?.tipoBase === 'SERVICIOS' ? 'Ej.: Pago mensual de internet'
+                          : 'Ej.: Compra del supermercado'
+                    }
                   />
                 </div>
               </div>
 
               {isLoan ? (
                 <section className="expense-form-section">
-                  <h3>Préstamo informal 1 a 1</h3>
-                  <div className="expense-form-grid">
-                    <div className="form-group">
-                      <label htmlFor="loan-lender">Quién presta</label>
+                  <h3>Préstamo personal</h3>
+                  <div className="loan-direction">
+                    <div className="loan-person-block">
+                      <label htmlFor="loan-lender">¿Quién prestó?</label>
                       <select id="loan-lender" className="select" value={form.prestamistaId} onChange={event => updateForm({ prestamistaId: event.target.value })}>
                         {integrantes.map(member => <option key={member.id} value={member.id}>{member.nombre}</option>)}
                       </select>
                     </div>
-                    <div className="form-group">
-                      <label htmlFor="loan-borrower">A quién se le presta</label>
+                    <span className="loan-arrow" aria-hidden="true">→</span>
+                    <div className="loan-person-block">
+                      <label htmlFor="loan-borrower">¿A quién?</label>
                       <select id="loan-borrower" className="select" value={form.beneficiarioId} onChange={event => updateForm({ beneficiarioId: event.target.value })}>
                         {integrantes.map(member => <option key={member.id} value={member.id}>{member.nombre}</option>)}
                       </select>
@@ -465,57 +579,127 @@ export default function Gastos() {
                   </div>
                   <label className="setup-check-option">
                     <input type="checkbox" checked={form.aplicarAbsorcion} onChange={event => updateForm({ aplicarAbsorcion: event.target.checked })} />
-                    Aplicar la absorción permanente para este préstamo
+                    Usar la regla de reparto de esta casa para este préstamo
                   </label>
                 </section>
               ) : (
                 <>
                   <section className="expense-form-section">
-                    <h3>Quién pagó</h3>
-                    <p className="setup-muted">Selecciona uno o varios. Deja los aportes vacíos para repartir el monto en partes iguales.</p>
-                    <div className="expense-person-list">
+                    <div className="expense-section-heading">
+                      <h3>¿Quién pagó?</h3>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-small"
+                        onClick={() => {
+                          if (multiPayerMode) {
+                            setMultiPayerMode(false)
+                            updateForm({
+                              pagadores: form.pagadores.length
+                                ? [{ integranteId: form.pagadores[0].integranteId, monto: '' }]
+                                : [],
+                            })
+                          } else {
+                            setMultiPayerMode(true)
+                          }
+                        }}
+                      >
+                        {multiPayerMode ? 'Usar una sola persona' : '+ Pagaron entre varios'}
+                      </button>
+                    </div>
+                    <div className="person-pill-list">
                       {integrantes.map(member => {
                         const payer = form.pagadores.find(item => item.integranteId === member.id)
                         return (
-                          <div className="expense-person-row" key={member.id}>
-                            <label className="setup-check-option">
-                              <input type="checkbox" checked={Boolean(payer)} onChange={() => togglePayer(member.id)} />
-                              {member.nombre}
-                            </label>
-                            {payer && (
-                              <input
-                                className="input expense-contribution"
-                                type="number"
-                                min="0"
-                                step="0.01"
-                                placeholder="Aporte opcional"
-                                aria-label={`Aporte de ${member.nombre}`}
-                                value={payer.monto}
-                                onChange={event => updateForm({
-                                  pagadores: form.pagadores.map(item =>
-                                    item.integranteId === member.id ? { ...item, monto: event.target.value } : item
-                                  ),
-                                })}
-                              />
-                            )}
-                          </div>
+                          <button
+                            type="button"
+                            key={member.id}
+                            className={`person-pill payer-pill${payer ? ' selected' : ''}`}
+                            aria-pressed={Boolean(payer)}
+                            onClick={() => togglePayer(member.id)}
+                          >
+                            <span className="person-avatar">{member.nombre.trim().charAt(0).toLocaleUpperCase()}</span>
+                            <span>{member.nombre}</span>
+                          </button>
                         )
                       })}
                     </div>
+                    {multiPayerMode && (
+                      <div className="payer-amount-list">
+                        {form.pagadores.map(payer => (
+                          <div className="payer-amount-row" key={payer.integranteId}>
+                            <strong>{memberName(payer.integranteId)}</strong>
+                            <input
+                              className="input"
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              placeholder="Monto aportado"
+                              aria-label={`Aporte de ${memberName(payer.integranteId)}`}
+                              value={payer.monto}
+                              onChange={event => updateForm({
+                                pagadores: form.pagadores.map(item =>
+                                  item.integranteId === payer.integranteId ? { ...item, monto: event.target.value } : item
+                                ),
+                              })}
+                            />
+                          </div>
+                        ))}
+                        {(() => {
+                          const total = moneyToCents(form.monto)
+                          const customPayers = form.pagadores.filter(payer => payer.monto !== '')
+                          if (customPayers.length === 0) {
+                            return (
+                              <p className="payer-status complete">
+                                Sin montos escritos, se dividirá por partes iguales.
+                              </p>
+                            )
+                          }
+                          const entered = customPayers.reduce((sum, payer) => sum + moneyToCents(payer.monto), 0)
+                          const remaining = total - entered
+                          return (
+                            <p className={remaining === 0 ? 'payer-status complete' : 'payer-status'}>
+                              {remaining === 0 ? 'Los aportes ya llegan al total.' : remaining > 0
+                                ? `Faltan ${formatMoney(remaining / 100, currency)} para completar el monto.`
+                                : `Hay ${formatMoney(Math.abs(remaining) / 100, currency)} de más en los aportes.`}
+                            </p>
+                          )
+                        })()}
+                      </div>
+                    )}
                   </section>
 
                   <section className="expense-form-section">
-                    <h3>Integrantes participantes</h3>
-                    <div className="expense-person-list">
+                    <div className="expense-section-heading">
+                      <h3>¿Entre quiénes se divide?</h3>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-small"
+                        onClick={() => updateForm({
+                          participantesIds: form.participantesIds.length === integrantes.length ? [] : integrantes.map(member => member.id),
+                        })}
+                      >
+                        {form.participantesIds.length === integrantes.length ? 'Nadie' : 'Todos'}
+                      </button>
+                    </div>
+                    <div className="person-pill-list participant-pills">
                       {integrantes.map(member => (
-                        <label className="setup-check-option" key={member.id}>
-                          <input
-                            type="checkbox"
-                            checked={form.participantesIds.includes(member.id)}
-                            onChange={() => toggleParticipant(member.id)}
-                          />
-                          {member.nombre}
-                        </label>
+                        <button
+                          type="button"
+                          key={member.id}
+                          className={`person-pill${form.participantesIds.includes(member.id) ? ' selected' : ''}`}
+                          aria-pressed={form.participantesIds.includes(member.id)}
+                          onClick={() => toggleParticipant(member.id)}
+                        >
+                          <span className="person-avatar">{member.nombre.trim().charAt(0).toLocaleUpperCase()}</span>
+                          <span>
+                            {member.nombre}
+                            <small>
+                              {(configuration.reglasAbsorcion || []).find(rule => rule.absorbidoId === member.id)
+                                ? `cubre ${(configuration.integrantes || []).find(person => person.id === (configuration.reglasAbsorcion || []).find(rule => rule.absorbidoId === member.id)?.absorbeId)?.nombre || 'otra persona'}`
+                                : ''}
+                            </small>
+                          </span>
+                        </button>
                       ))}
                     </div>
                   </section>
@@ -523,11 +707,36 @@ export default function Gastos() {
                   <section className="expense-form-section">
                     <div className="setup-section-heading">
                       <div>
-                        <h3>Invitados</h3>
-                        <p className="setup-muted">Agrega una regla reutilizable o define quién absorbe esta visita.</p>
+                        <h3>¿Hubo invitados?</h3>
+                        <p className="setup-muted">Podés dividir su parte o elegir quién se hace cargo.</p>
                       </div>
-                      <button className="btn btn-secondary" type="button" onClick={addGuest}>Agregar invitado</button>
+                      <button className="btn btn-secondary" type="button" onClick={addGuest}>+ Otro invitado</button>
                     </div>
+                    {(configuration.reglasInvitado || []).length > 0 && (
+                      <div className="guest-rule-chips">
+                        {(configuration.reglasInvitado || []).map(rule => (
+                          <button
+                            type="button"
+                            key={rule.id}
+                            className="category-chip"
+                            onClick={() => updateForm({
+                              invitados: [
+                                ...form.invitados,
+                                {
+                                  id: `guest-${Date.now()}-${Math.random()}`,
+                                  etiqueta: rule.etiqueta,
+                                  modo: 'REGLA_GUARDADA',
+                                  reglaInvitadoId: rule.id,
+                                  absorbePorIds: [],
+                                },
+                              ],
+                            })}
+                          >
+                            {rule.etiqueta}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {form.invitados.map(guest => (
                       <div className="expense-guest-row" key={guest.id}>
                         <div className="form-group">
@@ -541,11 +750,11 @@ export default function Gastos() {
                             value={guest.modo}
                             onChange={event => updateGuest(guest.id, { modo: event.target.value, reglaInvitadoId: '', absorbePorIds: [] })}
                           >
-                            <option value="REGLA_PREDETERMINADA">Regla predeterminada</option>
-                            <option value="DIVIDIR">Dividir entre presentes</option>
-                            <option value="ABSORBE">Responsable(s) puntual(es)</option>
+                            <option value="REGLA_PREDETERMINADA">Usar la opción de la casa</option>
+                            <option value="DIVIDIR">Se divide entre quienes comieron</option>
+                            <option value="ABSORBE">Alguien cubre su parte</option>
                             {(configuration.reglasInvitado || []).length > 0 && (
-                              <option value="REGLA_GUARDADA">Usar regla guardada</option>
+                              <option value="REGLA_GUARDADA">Usar una visita frecuente</option>
                             )}
                           </select>
                         </div>
@@ -586,7 +795,7 @@ export default function Gastos() {
 
               {previewDistribution.length > 0 && (
                 <section className="expense-preview">
-                  <h3>Vista previa de las partes</h3>
+                  <h3>Así queda el reparto</h3>
                   <ul>
                     {previewDistribution.map(item => (
                       <li key={item.integranteId}>
@@ -598,17 +807,31 @@ export default function Gastos() {
                 </section>
               )}
               {previewError && <p className="setup-inline-error">{previewError}</p>}
-              {error && <div className="setup-error" role="alert">{error}</div>}
-              <div className="modal-actions">
-                <button className="btn btn-secondary" type="button" disabled={saving} onClick={() => setShowModal(false)}>Cancelar</button>
-                <button className="btn" type="submit" disabled={saving || Boolean(payload && (!preview || previewError))}>
-                  {saving ? 'Guardando…' : 'Guardar gasto'}
-                </button>
+              </div>
+              <div className="expense-modal-footer">
+                {error && <div className="setup-error" role="alert">{error}</div>}
+                {saveDisabledReason && <span className="expense-save-reason">{saveDisabledReason}</span>}
+                <div className="modal-actions">
+                  <button className="btn btn-secondary" type="button" disabled={saving} onClick={() => setShowModal(false)}>Cancelar</button>
+                  <button className="btn" type="submit" disabled={saving || Boolean(saveDisabledReason)}>
+                    {saving ? 'Guardando…' : 'Guardar gasto'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(expenseToDelete)}
+        title="¿Quitar este gasto?"
+        message={`${expenseToDelete?.descripcion || expenseToDelete?.concepto ? `“${expenseToDelete.descripcion || expenseToDelete.concepto}”` : 'Este gasto'} se quitará de la lista y se actualizarán las cuentas.`}
+        confirmLabel="Quitar gasto"
+        danger
+        busy={deletingExpense}
+        onConfirm={confirmDeleteExpense}
+        onCancel={() => setExpenseToDelete(null)}
+      />
     </div>
   )
 }

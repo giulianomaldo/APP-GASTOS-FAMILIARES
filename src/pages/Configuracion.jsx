@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { getConfiguracion, getNetworkInfo, saveConfiguracion } from '../api'
 import { isCurrencyCode } from '../utils/formatMoney'
+import QRCode from 'qrcode'
 
 const STEPS = [
-  'Integrantes',
-  'Absorciones',
+  'Personas',
+  'Quién cubre',
   'Invitados',
-  'Categorías',
+  'Gastos',
+]
+
+const STEP_TITLES = [
+  '¿Quiénes viven en la casa?',
+  '¿Alguien se hace cargo de los gastos de otra persona?',
+  '¿Qué pasa cuando vienen invitados a comer?',
+  '¿Qué tipos de gastos quieren llevar?',
 ]
 
 const CURRENCIES = [
@@ -14,10 +22,13 @@ const CURRENCIES = [
   { code: 'USD', label: 'Dólares estadounidenses (USD)' },
 ]
 
+const FRIENDLY_HOSTNAME = 'gastosHogar.local'
+
 const CATEGORY_GROUPS = [
   {
     tipoBase: 'COMPRAS',
     titulo: 'Compras del hogar',
+    descripcion: 'Comida y cosas para la casa',
     suggestions: [
       'Comida / Supermercado',
       'Picada y snacks',
@@ -27,12 +38,14 @@ const CATEGORY_GROUPS = [
   },
   {
     tipoBase: 'PRESTAMO_INFORMAL',
-    titulo: 'Gastos informales / Préstamos',
+    titulo: 'Préstamos personales',
+    descripcion: 'Dinero que una persona le presta a otra',
     suggestions: ['Préstamo personal / Gasto informal entre integrantes'],
   },
   {
     tipoBase: 'SERVICIOS',
     titulo: 'Servicios y gastos fijos',
+    descripcion: 'Pagos habituales de la casa',
     suggestions: ['Alquiler', 'Wi-Fi', 'Agua', 'Gas', 'Luz'],
   },
 ]
@@ -96,19 +109,19 @@ function validateAbsorptions(rules, members) {
   const absorberByMember = new Map()
   for (const rule of rules) {
     if (!rule.absorbidoId || !rule.absorbeId) {
-      return 'Completa quién es absorbido y quién absorbe cada regla.'
+      return 'Completa quién cubre a quién en cada relación.'
     }
     if (rule.absorbidoId === rule.absorbeId) {
-      return 'Un integrante no puede absorber sus propios gastos.'
+      return 'Una persona no puede cubrirse a sí misma.'
     }
     if (!memberById.has(rule.absorbidoId) || !memberById.has(rule.absorbeId)) {
-      return 'Una regla de absorción apunta a un integrante inexistente.'
+      return 'Una relación apunta a una persona que ya no está en la lista.'
     }
     if (memberById.get(rule.absorbidoId).activo === false || memberById.get(rule.absorbeId).activo === false) {
-      return 'Actualiza o elimina las reglas que incluyan integrantes dados de baja.'
+      return 'Actualiza las relaciones con personas que ya no están incluidas en gastos nuevos.'
     }
     if (absorberByMember.has(rule.absorbidoId)) {
-      return 'Cada integrante puede tener un único responsable permanente.'
+      return 'Cada persona puede tener un solo responsable para sus gastos.'
     }
     absorberByMember.set(rule.absorbidoId, rule.absorbeId)
   }
@@ -117,18 +130,18 @@ function validateAbsorptions(rules, members) {
     const visited = new Set()
     let current = memberId
     while (absorberByMember.has(current)) {
-      if (visited.has(current)) return 'Las reglas forman un ciclo de absorción. Cambia las relaciones para continuar.'
+      if (visited.has(current)) return 'Estas relaciones forman un círculo. Ajusta quién cubre a quién para continuar.'
       visited.add(current)
       current = absorberByMember.get(current)
     }
-    if (visited.has(current)) return 'Las reglas forman un ciclo de absorción. Cambia las relaciones para continuar.'
+    if (visited.has(current)) return 'Estas relaciones forman un círculo. Ajusta quién cubre a quién para continuar.'
   }
   return ''
 }
 
 function validateMembers(members) {
   const activeMembers = members.filter(member => member.activo !== false)
-  if (activeMembers.length === 0) return 'Debe quedar al menos un integrante permanente activo.'
+  if (activeMembers.length === 0) return 'Debe quedar al menos una persona en la lista.'
   const names = members.map(member => member.nombre.trim().toLocaleLowerCase())
   if (names.some(name => !name)) return 'Completa el nombre de cada integrante.'
   if (new Set(names).size !== names.length) return 'Los nombres de integrantes no pueden repetirse.'
@@ -139,17 +152,17 @@ function validateGuestSettings(form) {
   const activeMembers = form.integrantes.filter(member => member.activo !== false)
 
   if (!['DIVIDIR_ENTRE_PRESENTES', 'ABSORBE_RESPONSABLE_FIJO'].includes(form.reglaInvitadoPorDefecto)) {
-    return 'Selecciona qué regla aplicar cuando hay invitados.'
+    return 'Elige cómo se reparte la parte de los invitados.'
   }
   if (form.reglaInvitadoPorDefecto === 'ABSORBE_RESPONSABLE_FIJO') {
     const responsible = activeMembers.find(member => member.id === form.responsableInvitadosPorDefectoId)
-    if (!responsible) return 'Selecciona un integrante activo que absorba los gastos de invitados.'
+    if (!responsible) return 'Elige quién cubre la parte de los invitados.'
   }
   for (const rule of form.reglasInvitado) {
-    if (!rule.etiqueta?.trim()) return 'Cada regla reutilizable de invitados necesita una etiqueta.'
-    if (!rule.absorbePorIds?.length) return `Indica quién absorbe los gastos de "${rule.etiqueta}".`
+    if (!rule.etiqueta?.trim()) return 'Ponle un nombre a cada acceso rápido para invitados.'
+    if (!rule.absorbePorIds?.length) return `Elige quién cubre la parte de "${rule.etiqueta}".`
     if (rule.absorbePorIds.some(id => !activeMembers.some(member => member.id === id))) {
-      return `La regla de "${rule.etiqueta}" debe asignarse a integrantes activos.`
+      return `Elige personas que sigan participando en los gastos para "${rule.etiqueta}".`
     }
   }
   return ''
@@ -181,12 +194,18 @@ export default function Configuracion({ onboarding = false, initialConfiguration
   const [loading, setLoading] = useState(!initialConfiguration)
   const [loadError, setLoadError] = useState('')
   const [step, setStep] = useState(0)
+  const [settingsTab, setSettingsTab] = useState('personas')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
   const [networkInfo, setNetworkInfo] = useState(null)
   const [networkError, setNetworkError] = useState('')
+  const [qrDataUrl, setQrDataUrl] = useState('')
   const [copied, setCopied] = useState(false)
+  const [hasAbsorptionRules, setHasAbsorptionRules] = useState(
+    (initialConfiguration?.reglasAbsorcion || []).length > 0
+  )
+  const memberInputs = useRef([])
   const activeMembers = useMemo(
     () => form.integrantes.filter(member => member.activo !== false),
     [form.integrantes]
@@ -195,6 +214,7 @@ export default function Configuracion({ onboarding = false, initialConfiguration
   useEffect(() => {
     if (initialConfiguration) {
       setForm(createForm(initialConfiguration, onboarding))
+      setHasAbsorptionRules((initialConfiguration.reglasAbsorcion || []).length > 0)
       setLoading(false)
       return
     }
@@ -202,7 +222,10 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     let cancelled = false
     getConfiguracion()
       .then(configuration => {
-        if (!cancelled) setForm(createForm(configuration, false))
+        if (!cancelled) {
+          setForm(createForm(configuration, false))
+          setHasAbsorptionRules((configuration.reglasAbsorcion || []).length > 0)
+        }
       })
       .catch(loadError => {
         if (!cancelled) setLoadError(loadError.message)
@@ -218,7 +241,25 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     let cancelled = false
     getNetworkInfo()
       .then(info => {
-        if (!cancelled) setNetworkInfo(info)
+        if (!cancelled) {
+          setNetworkInfo(info)
+          if (info?.url) {
+            QRCode.toDataURL(info.url, {
+              width: 220,
+              margin: 1,
+              color: {
+                dark: '#0a101b',
+                light: '#f8fafc',
+              },
+            })
+              .then(dataUrl => {
+                if (!cancelled) setQrDataUrl(dataUrl)
+              })
+              .catch(() => {
+                if (!cancelled) setQrDataUrl('')
+              })
+          }
+        }
       })
       .catch(networkError => {
         if (!cancelled) setNetworkError(networkError.message)
@@ -238,19 +279,25 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     ))
   }
 
-  const setMemberCount = value => {
-    const targetCount = Math.max(1, Number.parseInt(value, 10) || 1)
-    const nextMembers = form.integrantes.slice(0, targetCount)
-    while (nextMembers.length < targetCount) {
-      nextMembers.push({ id: makeId('member'), nombre: '', esPermanente: true, activo: true })
-    }
-    updateForm('integrantes', nextMembers)
+  const addMember = () => {
+    const nextIndex = form.integrantes.length
+    updateForm('integrantes', [
+      ...form.integrantes,
+      { id: makeId('member'), nombre: '', esPermanente: true, activo: true },
+    ])
+    window.setTimeout(() => memberInputs.current[nextIndex]?.focus(), 0)
   }
 
-  const addMember = () => updateForm('integrantes', [
-    ...form.integrantes,
-    { id: makeId('member'), nombre: '', esPermanente: true, activo: true },
-  ])
+  const handleMemberKeyDown = (event, index) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    if (!form.integrantes[index].nombre.trim()) return
+    if (index < form.integrantes.length - 1) {
+      memberInputs.current[index + 1]?.focus()
+    } else {
+      addMember()
+    }
+  }
 
   const removeMemberRow = index => {
     if (onboarding) {
@@ -268,10 +315,13 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     ))
   }
 
-  const addAbsorptionRule = () => updateForm('reglasAbsorcion', [
-    ...form.reglasAbsorcion,
-    { id: makeId('absorption'), absorbidoId: '', absorbeId: '' },
-  ])
+  const addAbsorptionRule = () => {
+    setHasAbsorptionRules(true)
+    updateForm('reglasAbsorcion', [
+      ...form.reglasAbsorcion,
+      { id: makeId('absorption'), absorbidoId: '', absorbeId: '' },
+    ])
+  }
 
   const addGuestRule = () => updateForm('reglasInvitado', [
     ...form.reglasInvitado,
@@ -340,7 +390,9 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     const message = step === 0
       ? validateMembers(form.integrantes)
       : step === 1
-        ? validateAbsorptions(form.reglasAbsorcion, form.integrantes)
+        ? hasAbsorptionRules && form.reglasAbsorcion.length === 0
+          ? 'Agrega al menos una relación o selecciona que cada persona cubre sus propios gastos.'
+          : validateAbsorptions(form.reglasAbsorcion, form.integrantes)
         : step === 2
           ? validateGuestSettings(form)
           : ''
@@ -358,12 +410,14 @@ export default function Configuracion({ onboarding = false, initialConfiguration
 
   const copyNetworkAddress = async () => {
     if (!networkInfo?.url) return
+    const port = networkInfo?.port || 3001
+    const friendlyUrl = `http://${FRIENDLY_HOSTNAME}:${port}`
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(networkInfo.url)
+        await navigator.clipboard.writeText(friendlyUrl)
       } else {
         const field = document.createElement('textarea')
-        field.value = networkInfo.url
+        field.value = friendlyUrl
         field.style.position = 'fixed'
         field.style.opacity = '0'
         document.body.appendChild(field)
@@ -383,48 +437,38 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     <section className="setup-section">
       <div className="setup-section-heading">
         <div>
-          <h2>Integrantes permanentes</h2>
-          <p>Define quiénes viven en el hogar. Los integrantes dados de baja se conservan en el historial.</p>
+          <h2>¿Quiénes viven en la casa?</h2>
+          <p>{onboarding ? 'Escribe un nombre por persona. Presiona Enter para agregar la siguiente.' : 'Puedes dejar de incluir a alguien en los gastos nuevos sin perder sus cuentas anteriores.'}</p>
         </div>
-        {!onboarding && <button className="btn btn-secondary" type="button" onClick={addMember}>Agregar integrante</button>}
+        <button className="btn btn-secondary" type="button" onClick={addMember}>+ Agregar persona</button>
       </div>
-      {onboarding && (
-        <div className="form-group setup-count">
-          <label htmlFor="member-count">¿Cuántas personas viven permanentemente en la casa?</label>
-          <input
-            id="member-count"
-            className="input"
-            type="number"
-            min="1"
-            value={form.integrantes.length}
-            onChange={event => setMemberCount(event.target.value)}
-          />
-        </div>
-      )}
       <div className="setup-list">
         {form.integrantes.map((member, index) => (
-          <div className={`setup-member-row${member.activo === false ? ' is-inactive' : ''}`} key={member.id}>
-            <label className="setup-row-label" htmlFor={`member-${member.id}`}>
-              Integrante {index + 1}{member.activo === false ? ' · Inactivo' : ''}
-            </label>
+          <div className={`setup-member-row config-member-row${member.activo === false ? ' is-inactive' : ''}`} key={member.id}>
+            <span className="person-avatar config-person-avatar" aria-hidden="true">
+              {member.nombre.trim().charAt(0).toLocaleUpperCase() || index + 1}
+            </span>
             <input
+              ref={element => { memberInputs.current[index] = element }}
               id={`member-${member.id}`}
               className="input"
               value={member.nombre}
               disabled={member.activo === false}
               onChange={event => updateMember(index, { nombre: event.target.value })}
+              onKeyDown={event => onboarding && handleMemberKeyDown(event, index)}
               placeholder="Nombre o apodo"
+              aria-label={`Nombre de la persona ${index + 1}`}
             />
             {onboarding ? (
               <button
                 type="button"
-                className="btn-icon"
+                className="btn-icon setup-remove-person"
                 disabled={form.integrantes.length === 1}
                 onClick={() => removeMemberRow(index)}
-                aria-label={`Quitar integrante ${index + 1}`}
-                title="Quitar fila"
+                aria-label={`Quitar a ${member.nombre || `la persona ${index + 1}`}`}
+                title="Quitar persona"
               >
-                Quitar
+                ✕
               </button>
             ) : (
               <button
@@ -432,7 +476,7 @@ export default function Configuracion({ onboarding = false, initialConfiguration
                 className={member.activo === false ? 'btn btn-secondary' : 'btn btn-danger'}
                 onClick={() => removeMemberRow(index)}
               >
-                {member.activo === false ? 'Reactivar' : 'Dar de baja'}
+                {member.activo === false ? 'Volver a incluir' : 'Quitar de gastos nuevos'}
               </button>
             )}
           </div>
@@ -445,56 +489,91 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     <section className="setup-section">
       <div className="setup-section-heading">
         <div>
-          <h2>Absorción de gastos permanentes</h2>
-          <p>Indica si una persona se hace cargo de la parte de otra. Un integrante puede absorber a varios.</p>
+          <h2>¿Alguien se hace cargo de los gastos de otra persona?</h2>
+          <p>Una misma persona puede cubrir los gastos de varias.</p>
         </div>
-        <button className="btn btn-secondary" type="button" onClick={addAbsorptionRule}>Agregar regla</button>
       </div>
-      {form.reglasAbsorcion.length === 0 ? (
-        <div className="setup-empty">No hay reglas permanentes. Si nadie absorbe a otra persona, continúa sin agregar reglas.</div>
-      ) : (
-        <div className="setup-list">
-          {form.reglasAbsorcion.map((rule, index) => (
-            <div className="setup-rule-row" key={rule.id}>
-              <div className="form-group">
-                <label htmlFor={`absorbed-${rule.id}`}>Quién es absorbido</label>
-                <select
-                  id={`absorbed-${rule.id}`}
-                  className="select"
-                  value={rule.absorbidoId}
-                  onChange={event => updateListItem('reglasAbsorcion', index, { absorbidoId: event.target.value })}
-                >
-                  <option value="">Seleccionar integrante</option>
-                  {form.integrantes.map(member => (
-                    <option key={member.id} value={member.id}>{member.nombre || 'Sin nombre'}{member.activo === false ? ' (inactivo)' : ''}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="form-group">
-                <label htmlFor={`absorber-${rule.id}`}>Quién absorbe sus gastos</label>
-                <select
-                  id={`absorber-${rule.id}`}
-                  className="select"
-                  value={rule.absorbeId}
-                  onChange={event => updateListItem('reglasAbsorcion', index, { absorbeId: event.target.value })}
-                >
-                  <option value="">Seleccionar responsable</option>
-                  {activeMembers.map(member => (
-                    <option key={member.id} value={member.id}>{member.nombre || 'Sin nombre'}</option>
-                  ))}
-                </select>
-              </div>
-              <button
-                type="button"
-                className="btn-icon"
-                onClick={() => updateForm('reglasAbsorcion', form.reglasAbsorcion.filter((_, itemIndex) => itemIndex !== index))}
-                aria-label={`Eliminar regla ${index + 1}`}
-              >
-                Quitar
-              </button>
-            </div>
-          ))}
+      {onboarding && (
+        <div className="setup-choice-row" role="group" aria-label="¿Alguien cubre los gastos de otra persona?">
+          <button
+            type="button"
+            className={`setup-choice-card${hasAbsorptionRules ? ' selected' : ''}`}
+            aria-pressed={hasAbsorptionRules}
+            onClick={() => setHasAbsorptionRules(true)}
+          >
+            <span className="choice-indicator">Sí</span>
+            <span>Alguien cubre los gastos de otra persona</span>
+          </button>
+          <button
+            type="button"
+            className={`setup-choice-card${!hasAbsorptionRules ? ' selected' : ''}`}
+            aria-pressed={!hasAbsorptionRules}
+            onClick={() => {
+              setHasAbsorptionRules(false)
+              updateForm('reglasAbsorcion', [])
+            }}
+          >
+            <span className="choice-indicator">No</span>
+            <span>Cada persona se hace cargo de su parte</span>
+          </button>
         </div>
+      )}
+      {(!onboarding || hasAbsorptionRules) && (
+        <>
+          {form.reglasAbsorcion.length === 0 ? (
+            <div className="setup-empty">Todavía no agregaste a alguien que cubra los gastos de otra persona.</div>
+          ) : (
+            <div className="setup-list">
+              {form.reglasAbsorcion.map((rule, index) => (
+                <div className="setup-rule-card" key={rule.id}>
+                  <div className="setup-rule-person">
+                    <label htmlFor={`absorber-${rule.id}`}>Responsable</label>
+                    <select
+                      id={`absorber-${rule.id}`}
+                      className="select"
+                      value={rule.absorbeId}
+                      onChange={event => updateListItem('reglasAbsorcion', index, { absorbeId: event.target.value })}
+                    >
+                      <option value="">Elegir persona</option>
+                      {activeMembers.map(member => (
+                        <option key={member.id} value={member.id}>{member.nombre || 'Sin nombre'}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <span className="setup-rule-verb">cubre a</span>
+                  <div className="setup-rule-person">
+                    <label htmlFor={`absorbed-${rule.id}`}>Persona</label>
+                    <select
+                      id={`absorbed-${rule.id}`}
+                      className="select"
+                      value={rule.absorbidoId}
+                      onChange={event => updateListItem('reglasAbsorcion', index, { absorbidoId: event.target.value })}
+                    >
+                      <option value="">Elegir persona</option>
+                      {form.integrantes.map(member => (
+                        <option key={member.id} value={member.id}>
+                          {member.nombre || 'Sin nombre'}{member.activo === false ? ' · Ya no participa en gastos nuevos' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-icon setup-remove-person"
+                    onClick={() => updateForm('reglasAbsorcion', form.reglasAbsorcion.filter((_, itemIndex) => itemIndex !== index))}
+                    aria-label={`Quitar relación ${index + 1}`}
+                    title="Quitar relación"
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <button className="btn btn-secondary setup-add-rule" type="button" onClick={addAbsorptionRule}>
+            + Agregar quién cubre a quién
+          </button>
+        </>
       )}
     </section>
   )
@@ -503,36 +582,38 @@ export default function Configuracion({ onboarding = false, initialConfiguration
     <section className="setup-section">
       <div className="setup-section-heading">
         <div>
-          <h2>Reglas para invitados</h2>
-          <p>Elige la regla general y agrega excepciones reutilizables para invitados frecuentes.</p>
+          <h2>¿Qué pasa cuando vienen invitados a comer?</h2>
+          <p>Elige cómo se reparte su parte. Luego podrás cambiarlo para una comida puntual.</p>
         </div>
       </div>
-      <div className="setup-policy-options">
-        <label className="setup-radio-option">
-          <input
-            type="radio"
-            name="guest-policy"
-            checked={form.reglaInvitadoPorDefecto === 'DIVIDIR_ENTRE_PRESENTES'}
-            onChange={() => {
-              updateForm('reglaInvitadoPorDefecto', 'DIVIDIR_ENTRE_PRESENTES')
-              updateForm('responsableInvitadosPorDefectoId', '')
-            }}
-          />
-          <span><strong>Dividir entre presentes</strong><small>La parte del invitado se reparte entre los integrantes del hogar presentes.</small></span>
-        </label>
-        <label className="setup-radio-option">
-          <input
-            type="radio"
-            name="guest-policy"
-            checked={form.reglaInvitadoPorDefecto === 'ABSORBE_RESPONSABLE_FIJO'}
-            onChange={() => updateForm('reglaInvitadoPorDefecto', 'ABSORBE_RESPONSABLE_FIJO')}
-          />
-          <span><strong>Un responsable fijo absorbe</strong><small>Una persona definida se hace cargo de la parte de invitados sin regla propia.</small></span>
-        </label>
+      <div className="setup-choice-row" role="group" aria-label="Cómo repartir los gastos de invitados">
+        <button
+          type="button"
+          className={`setup-choice-card${form.reglaInvitadoPorDefecto === 'DIVIDIR_ENTRE_PRESENTES' ? ' selected' : ''}`}
+          aria-pressed={form.reglaInvitadoPorDefecto === 'DIVIDIR_ENTRE_PRESENTES'}
+          onClick={() => {
+            updateForm('reglaInvitadoPorDefecto', 'DIVIDIR_ENTRE_PRESENTES')
+            updateForm('responsableInvitadosPorDefectoId', '')
+          }}
+        >
+          <span className="choice-indicator">Todos</span>
+          <strong>Se divide entre quienes comieron</strong>
+          <small>La parte del invitado se reparte entre las personas de la casa que participaron.</small>
+        </button>
+        <button
+          type="button"
+          className={`setup-choice-card${form.reglaInvitadoPorDefecto === 'ABSORBE_RESPONSABLE_FIJO' ? ' selected' : ''}`}
+          aria-pressed={form.reglaInvitadoPorDefecto === 'ABSORBE_RESPONSABLE_FIJO'}
+          onClick={() => updateForm('reglaInvitadoPorDefecto', 'ABSORBE_RESPONSABLE_FIJO')}
+        >
+          <span className="choice-indicator">Una persona</span>
+          <strong>Alguien cubre la parte del invitado</strong>
+          <small>Elige quién se hace cargo cuando no indiques otra cosa.</small>
+        </button>
       </div>
       {form.reglaInvitadoPorDefecto === 'ABSORBE_RESPONSABLE_FIJO' && (
         <div className="form-group setup-fixed-responsible">
-          <label htmlFor="default-guest-responsible">Responsable predeterminado</label>
+          <label htmlFor="default-guest-responsible">¿Quién cubre la parte?</label>
           <select
             id="default-guest-responsible"
             className="select"
@@ -547,26 +628,26 @@ export default function Configuracion({ onboarding = false, initialConfiguration
 
       <div className="setup-section-heading setup-subsection-heading">
         <div>
-          <h3>Reglas reutilizables</h3>
-          <p>Por ejemplo, asigna la parte de una visita frecuente a quien la invita.</p>
+          <h3>Accesos rápidos para invitados frecuentes</h3>
+          <p>Por ejemplo, guarda quién suele cubrir la parte de una visita frecuente.</p>
         </div>
-        <button className="btn btn-secondary" type="button" onClick={addGuestRule}>Agregar invitado</button>
+        <button className="btn btn-secondary" type="button" onClick={addGuestRule}>+ Guardar acceso rápido</button>
       </div>
       {form.reglasInvitado.length === 0 ? (
-        <div className="setup-empty">No hay reglas reutilizables. Podrás definir una excepción al registrar un gasto.</div>
+        <div className="setup-empty">No hay accesos rápidos todavía. Puedes definir quién cubre cada visita al cargar un gasto.</div>
       ) : (
         <div className="setup-list">
           {form.reglasInvitado.map((rule, index) => (
             <div className="setup-guest-rule" key={rule.id}>
               <div className="setup-guest-rule-heading">
                 <div className="form-group">
-                  <label htmlFor={`guest-label-${rule.id}`}>Etiqueta o nombre del invitado</label>
+                  <label htmlFor={`guest-label-${rule.id}`}>Nombre para reconocer a este invitado</label>
                   <input
                     id={`guest-label-${rule.id}`}
                     className="input"
                     value={rule.etiqueta}
                     onChange={event => updateListItem('reglasInvitado', index, { etiqueta: event.target.value })}
-                    placeholder="Ej.: Invitado de Ana"
+                    placeholder="Ej.: Amiga de la familia"
                   />
                 </div>
                 <button
@@ -574,21 +655,28 @@ export default function Configuracion({ onboarding = false, initialConfiguration
                   className="btn-icon"
                   onClick={() => updateForm('reglasInvitado', form.reglasInvitado.filter((_, itemIndex) => itemIndex !== index))}
                 >
-                  Quitar regla
+                  ✕
                 </button>
               </div>
-              <div className="setup-checkboxes">
-                <span className="setup-row-label">Quién absorbe su parte</span>
-                {form.integrantes.map(member => (
-                  <label className={`setup-check-option${member.activo === false ? ' is-inactive' : ''}`} key={member.id}>
-                    <input
-                      type="checkbox"
-                      checked={rule.absorbePorIds.includes(member.id)}
-                      onChange={() => toggleGuestAbsorber(index, member.id)}
-                    />
-                    {member.nombre || 'Sin nombre'}{member.activo === false ? ' (inactivo)' : ''}
-                  </label>
-                ))}
+              <div className="setup-guest-cover">
+                <span className="setup-row-label">¿Quién cubre su parte?</span>
+                <div className="setup-person-pills">
+                  {activeMembers.map(member => {
+                    const selected = rule.absorbePorIds.includes(member.id)
+                    return (
+                      <button
+                        type="button"
+                        key={member.id}
+                        className={`member-choice-pill${selected ? ' selected' : ''}`}
+                        aria-pressed={selected}
+                        onClick={() => toggleGuestAbsorber(index, member.id)}
+                      >
+                        <span className="mini-avatar">{member.nombre.charAt(0).toLocaleUpperCase()}</span>
+                        {member.nombre}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             </div>
           ))}
@@ -628,31 +716,35 @@ export default function Configuracion({ onboarding = false, initialConfiguration
             <div className="setup-section-heading">
               <div>
                 <h3>{group.titulo}</h3>
-                <span className="setup-type-label">{group.tipoBase}</span>
+                <p>{group.descripcion}</p>
               </div>
-              <button className="btn-icon" type="button" onClick={() => addCategory(group.tipoBase)}>Agregar</button>
+              <button className="btn btn-secondary" type="button" onClick={() => addCategory(group.tipoBase)}>+ Agregar</button>
             </div>
             <div className="setup-list">
               {form.categorias.filter(category => category.tipoBase === group.tipoBase).map(category => {
                 const index = form.categorias.findIndex(item => item.id === category.id)
+                const included = category.activa !== false
                 return (
-                  <div className={`setup-category-row${category.activa === false ? ' is-inactive' : ''}`} key={category.id}>
-                    <input
-                      className="input"
-                      value={category.nombre}
-                      disabled={category.activa === false}
-                      onChange={event => updateListItem('categorias', index, { nombre: event.target.value })}
-                      aria-label={`Nombre de categoría ${category.nombre}`}
-                      placeholder="Nombre de categoría"
-                    />
-                    <label className="setup-active-toggle">
+                  <div className={`setup-category-card${included ? ' included' : ''}`} key={category.id}>
+                    <div className="setup-category-name">
                       <input
-                        type="checkbox"
-                        checked={category.activa !== false}
-                        onChange={event => updateListItem('categorias', index, { activa: event.target.checked })}
+                        className="input"
+                        value={category.nombre}
+                        disabled={!included}
+                        onChange={event => updateListItem('categorias', index, { nombre: event.target.value })}
+                        aria-label={`Nombre de categoría ${category.nombre}`}
+                        placeholder="Nombre de categoría"
                       />
-                      Activa
-                    </label>
+                      <span>{included ? 'Se incluirá en los gastos' : 'No se usará en gastos nuevos'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`category-toggle${included ? ' selected' : ''}`}
+                      aria-pressed={included}
+                      onClick={() => updateListItem('categorias', index, { activa: !included })}
+                    >
+                      {included ? 'Incluida' : 'Incluir'}
+                    </button>
                   </div>
                 )
               })}
@@ -663,6 +755,50 @@ export default function Configuracion({ onboarding = false, initialConfiguration
           </div>
         ))}
       </div>
+    </section>
+  )
+
+  const renderNetworkAccess = () => (
+    <section className="network-settings-panel">
+      <div className="network-settings-copy">
+        <span className="settings-eyebrow">Acceso en casa</span>
+        <h2>Otra computadora en casa</h2>
+        <p>Para abrir esta app desde otra computadora conectada al mismo Wi-Fi, entrá a esta dirección:</p>
+        {networkError && <p className="setup-inline-error" role="alert">{networkError}</p>}
+        {!networkError && (
+          <>
+            {qrDataUrl && (
+              <div className="network-qr-card">
+                <img src={qrDataUrl} alt="Código QR para abrir Gastos del Hogar" />
+                <div>
+                  <strong>Escaneá desde el celular</strong>
+                  <span>La cámara abrirá la aplicación en el mismo Wi-Fi.</span>
+                </div>
+              </div>
+            )}
+            <div className="friendly-network-address">
+              <span>Nombre para abrir</span>
+              <strong>{networkInfo ? `http://${FRIENDLY_HOSTNAME}:${networkInfo.port || 3001}` : 'Buscando el acceso…'}</strong>
+            </div>
+            {networkInfo?.url && (
+              <div className="network-address network-address-fallback">
+                Dirección alternativa: {networkInfo.url}
+              </div>
+            )}
+          </>
+        )}
+        <p className="network-help">
+          Si el nombre no abre, usá la dirección alternativa. La computadora principal debe permanecer encendida.
+        </p>
+      </div>
+      <button
+        type="button"
+        className="btn"
+        disabled={!networkInfo?.url}
+        onClick={copyNetworkAddress}
+      >
+        {copied ? 'Copiada' : 'Copiar'}
+      </button>
     </section>
   )
 
@@ -677,68 +813,85 @@ export default function Configuracion({ onboarding = false, initialConfiguration
   }
 
   const stepContent = [renderMembers(), renderAbsorptions(), renderGuests(), renderCategories()]
+  const settingsTabs = [
+    { id: 'personas', label: 'Personas', content: stepContent[0] },
+    { id: 'reparto', label: 'Reglas de reparto', content: <>{stepContent[1]}{stepContent[2]}</> },
+    { id: 'categorias', label: 'Categorías', content: stepContent[3] },
+    { id: 'red', label: 'Otra PC en casa', content: renderNetworkAccess() },
+  ]
+  const activeSettingsTab = settingsTabs.find(tab => tab.id === settingsTab) || settingsTabs[0]
 
   return (
     <div className={onboarding ? 'setup-page onboarding-page' : 'setup-page'}>
       <div className="setup-page-inner">
         <header className="setup-page-header">
           <div>
-            <h1 className="page-title">{onboarding ? 'Configura tu hogar' : 'Ajustes del hogar'}</h1>
+            <h1 className="page-title">{onboarding ? 'Preparemos la casa' : 'Configuración'}</h1>
             <p className="page-description">
               {onboarding
-                ? 'Completa estos pasos para empezar a registrar y distribuir los gastos.'
-                : 'Administra integrantes, reglas, categorías y acceso desde la red local.'}
+                ? 'Te guiaremos paso a paso. Puedes cambiar todo esto más adelante.'
+                : 'Personas, formas de repartir los gastos y acceso desde otra computadora.'}
             </p>
           </div>
         </header>
 
         {onboarding ? (
-          <div className="setup-stepper" aria-label="Pasos de configuración">
-            {STEPS.map((label, index) => (
-              <div className={`setup-step${index === step ? ' current' : ''}${index < step ? ' complete' : ''}`} key={label}>
-                <span className="setup-step-number">{index < step ? '✓' : index + 1}</span>
-                <span>{label}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="card network-card">
-            <div>
-              <h2>Acceso desde otra PC</h2>
-              <p>Comparte esta dirección con otra computadora conectada a la misma red local.</p>
-              {networkError && <p className="setup-inline-error">{networkError}</p>}
-              {!networkError && networkInfo && (
-                <div className="network-address">{networkInfo.url || 'No se detectó una dirección IPv4 local disponible.'}</div>
-              )}
-              {networkInfo?.interface && (
-                <small className="setup-muted">Interfaz de red: {networkInfo.interface}</small>
-              )}
+          <div className="setup-progress">
+            <div className="setup-progress-heading">
+              <span>Paso {step + 1} de {STEPS.length}</span>
+              <strong>{STEP_TITLES[step]}</strong>
             </div>
-            <button
-              type="button"
-              className="btn"
-              disabled={!networkInfo?.url}
-              onClick={copyNetworkAddress}
+            <div
+              className="setup-progress-track"
+              role="progressbar"
+              aria-label="Avance de la configuración"
+              aria-valuemin="1"
+              aria-valuemax={STEPS.length}
+              aria-valuenow={step + 1}
+              aria-valuetext={`Paso ${step + 1} de ${STEPS.length}`}
             >
-              {copied ? 'Dirección copiada' : 'Copiar dirección'}
-            </button>
+              <span style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
+            </div>
+            <div className="setup-stepper" aria-hidden="true">
+              {STEPS.map((label, index) => (
+                <span className={`setup-step-label${index === step ? ' current' : ''}${index < step ? ' complete' : ''}`} key={label}>
+                  {index < step ? '✓ ' : ''}{label}
+                </span>
+              ))}
+            </div>
           </div>
-        )}
+        ) : null}
 
         <div className="card setup-card">
           {onboarding ? (
             <div className="setup-step-content">
-              <div className="setup-step-title">
-                <span>Paso {step + 1} de {STEPS.length}</span>
-                <h2>{STEPS[step]}</h2>
-              </div>
+              <div className="setup-step-title"><h2>{STEP_TITLES[step]}</h2></div>
               {stepContent[step]}
             </div>
           ) : (
             <div className="setup-settings-content">
-              {stepContent.map((content, index) => (
-                <div className="setup-settings-section" key={STEPS[index]}>{content}</div>
-              ))}
+              <div className="setup-tabs" role="tablist" aria-label="Secciones de configuración">
+                {settingsTabs.map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === tab.id}
+                    aria-controls={`settings-panel-${tab.id}`}
+                    className={`setup-tab${settingsTab === tab.id ? ' selected' : ''}`}
+                    onClick={() => setSettingsTab(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div
+                id={`settings-panel-${activeSettingsTab.id}`}
+                className="setup-tab-panel"
+                role="tabpanel"
+              >
+                {activeSettingsTab.content}
+              </div>
             </div>
           )}
 
@@ -762,7 +915,7 @@ export default function Configuracion({ onboarding = false, initialConfiguration
               </>
             ) : (
               <button className="btn" type="button" disabled={saving} onClick={save}>
-                {saving ? 'Guardando…' : 'Guardar ajustes'}
+                {saving ? 'Guardando…' : 'Guardar cambios'}
               </button>
             )}
           </div>

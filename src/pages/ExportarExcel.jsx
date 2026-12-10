@@ -5,6 +5,7 @@ export default function ExportarExcel() {
   const exportUrl = getExcelExportUrl()
   const [currency, setCurrency] = useState('')
   const [error, setError] = useState('')
+  const [downloadStarted, setDownloadStarted] = useState(false)
 
   useEffect(() => {
     getConfiguracion()
@@ -13,25 +14,43 @@ export default function ExportarExcel() {
   }, [])
 
   return (
-    <div style={{ maxWidth: 800 }}>
-      <h1 className="page-title">Exportar a Excel</h1>
-      <p className="page-description">Descarga el historial de gastos y el resumen de saldos actuales.</p>
-      {currency && <p className="page-description">Moneda configurada: <strong>{currency}</strong></p>}
+    <div className="export-page">
+      <div className="export-header">
+        <h1 className="page-title">Exportar a Excel</h1>
+        <p className="page-description">Guardá una copia clara de las cuentas del hogar.</p>
+      </div>
       {error && <div className="setup-error" role="alert">{error}</div>}
 
-      <div className="card" style={{ display: 'flex', gap: 24, alignItems: 'center' }}>
-        <div style={{ fontSize: 48 }}>📥</div>
-        <div style={{ flex: 1 }}>
-          <h2 style={{ fontSize: 18, color: '#fff', marginBottom: 8 }}>Descargar Reporte Completo</h2>
-          <p style={{ color: '#94a3b8', fontSize: 14, marginBottom: 16 }}>
-            Se generará un archivo que puedes abrir tanto con <strong>Microsoft Excel</strong> como con <strong>Google Sheets</strong>. 
-            Contiene dos hojas: el detalle de todos los gastos y el resumen total con los saldos de cada integrante.
+      <section className="export-card card">
+        <div className="export-icon" aria-hidden="true">XLS</div>
+        <div className="export-content">
+          <span className="export-eyebrow">Informe completo</span>
+          <h2>Descargar la planilla</h2>
+          <p>
+            El archivo incluye el detalle de gastos, los integrantes, las cuentas pendientes y los pagos registrados.
           </p>
-          <a href={exportUrl} download className="btn" style={{ textDecoration: 'none' }}>
-            Descargar Planilla (Excel / Sheets)
+          <ul className="export-sheet-list">
+            <li><span>1</span> Gastos y préstamos</li>
+            <li><span>2</span> Saldos actuales</li>
+            <li><span>3</span> Pagos registrados</li>
+          </ul>
+          {currency && <p className="export-currency">Moneda: <strong>{currency}</strong></p>}
+          <a
+            href={exportUrl}
+            download
+            className="btn export-download"
+            onClick={() => {
+              setDownloadStarted(true)
+              window.setTimeout(() => setDownloadStarted(false), 4000)
+            }}
+          >
+            ↓ Descargar archivo Excel
           </a>
+          {downloadStarted && (
+            <p className="export-success" role="status">La descarga comenzó. Revisá la carpeta de descargas.</p>
+          )}
         </div>
-      </div>
+      </section>
     </div>
   )
 }

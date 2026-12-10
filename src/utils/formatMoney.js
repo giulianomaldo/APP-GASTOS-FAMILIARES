@@ -12,10 +12,10 @@ export function isCurrencyCode(value) {
 export function formatMoney(value, currency) {
   const code = String(currency || '').trim().toUpperCase()
   if (!isCurrencyCode(code)) throw new Error('Configura un código de moneda válido.')
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat('es-AR', {
     style: 'currency',
     currency: code,
-    minimumFractionDigits: 2,
+    minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(Number(value) || 0)
 }
